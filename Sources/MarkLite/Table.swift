@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 
 extension NSAttributedString.Key {
   static let tableCells = Self("MarkLite.TableCells")
@@ -9,7 +10,12 @@ final class TableCells: NSObject {
   let widths: [CGFloat]
   let height: CGFloat
   static let inline = try! NSRegularExpression(pattern: #"`[^`]+`|\*\*[^*]+\*\*"#)
-  static let drawing: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+  private struct Line {
+    let text: CTLine
+    let x: CGFloat
+    let baseline: CGFloat
+  }
+  private var layouts = [[Line]]()
   static func parts(_ row: String) -> [String] {
     row.trimmingCharacters(in: .whitespacesAndNewlines).dropFirst().dropLast().split(
       separator: "|", omittingEmptySubsequences: false
@@ -66,9 +72,33 @@ final class TableCells: NSObject {
               .foregroundColor: code ? Reading.inline : Reading.ink,
             ]))
       }
-      let measured = value.boundingRect(
-        with: NSSize(width: distribution[i] - 16, height: 100000), options: Self.drawing)
-      h = max(h, ceil(measured.height) + 20)
+      // Measure and draw the same shaped lines. Include actual ink extents of
+      // fallback glyphs, which can extend past the typographic descent.
+      let available = distribution[i] - 16
+      let typesetter = CTTypesetterCreateWithAttributedString(value)
+      var lines = [Line]()
+      var start = 0
+      var bottom: CGFloat = 0
+      let flush: CGFloat = p.alignment == .right ? 1 : (p.alignment == .center ? 0.5 : 0)
+      while start < value.length {
+        var count = CTTypesetterSuggestLineBreak(typesetter, start, available)
+        if count == 0 {
+          count = (value.string as NSString).rangeOfComposedCharacterSequence(at: start).length
+        }
+        let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let ink = bounds.isNull ? CGRect.zero : bounds
+        let baseline = bottom + ceil(max(ascent, ink.maxY))
+        let x = CTLineGetPenOffsetForFlush(line, flush, available)
+        lines.append(Line(text: line, x: x, baseline: baseline))
+        bottom = baseline + ceil(max(descent, -ink.minY)) + p.lineSpacing
+        start += count
+      }
+      layouts.append(lines)
+      h = max(h, bottom - p.lineSpacing + 20)
       result.append(value)
     }
     height = h
@@ -84,7 +114,21 @@ final class TableCells: NSObject {
       let rect = NSMakeRect(x, box.minY, widths[i], box.height)
       Reading.ink.withAlphaComponent(0.13).setStroke()
       NSBezierPath(rect: rect).stroke()
-      values[i].draw(with: rect.insetBy(dx: 8, dy: 9), options: Self.drawing)
+      guard let context = NSGraphicsContext.current?.cgContext else { return }
+      context.saveGState()
+      let matrix = context.textMatrix
+      context.textMatrix = .identity
+      context.translateBy(x: rect.minX + 8, y: rect.minY + 10)
+      context.scaleBy(x: 1, y: -1)
+      for line in layouts[i] {
+        let position = CGPoint(x: line.x, y: -line.baseline)
+        let device = context.convertToDeviceSpace(position)
+        context.textPosition = context.convertToUserSpace(
+          CGPoint(x: device.x, y: device.y.rounded()))
+        CTLineDraw(line.text, context)
+      }
+      context.textMatrix = matrix
+      context.restoreGState()
       x += widths[i]
     }
   }

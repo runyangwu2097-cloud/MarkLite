@@ -252,3 +252,43 @@ for (label, points) in zip(["A", "B", "C", "D", "E", "F", "正文"], [26, 22, 19
   require(font?.pointSize == CGFloat(points), "heading scale " + label)
 }
 print("PASS compact heading sizes and unchanged body")
+
+// A mixed font run must retain the last stroke at fractional scroll origins.
+func checkTableInk(_ scale: Int, _ offset: CGFloat) {
+  let width = 240 * scale
+  let height = 54 * scale
+  guard
+    let cell = TableCells(
+      row: "| 首行 `abc` 的前几项 |", divider: "| --- |", width: 240, pointSize: 17, header: false),
+    let bitmap = NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+      bytesPerRow: 0, bitsPerPixel: 0),
+    let context = NSGraphicsContext(bitmapImageRep: bitmap)
+  else { fail("table bitmap") }
+  NSGraphicsContext.saveGraphicsState()
+  defer { NSGraphicsContext.restoreGraphicsState() }
+  let cg = context.cgContext
+  NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: true)
+  cg.translateBy(x: 0, y: CGFloat(height))
+  cg.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
+  NSColor.white.setFill()
+  NSRect(x: 0, y: 0, width: 240, height: 54).fill()
+  NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
+    cell.draw(in: NSRect(x: 0, y: offset, width: 240, height: cell.height), header: false)
+  }
+  func bottom(_ x: Int, _ end: Int) -> Int {
+    for y in (12 * scale..<34 * scale).reversed() {
+      for i in x * scale..<end * scale
+      where (bitmap.colorAt(x: i, y: y)?.greenComponent ?? 1) < 0.82 { return y }
+    }
+    return -1
+  }
+  let hook = bottom(30, 37)
+  let reference = bottom(94, 100)
+  require(
+    hook > 0 && reference > 0 && hook >= reference,
+    "clipped hook at \(scale)x \(offset): \(hook) \(reference)")
+}
+for scale in [1, 2] { for y: CGFloat in [0, 0.25, 0.5, 0.75] { checkTableInk(scale, y) } }
+print("PASS mixed-font table ink at 1x and 2x")
