@@ -4,7 +4,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let docs = NSDocumentController.shared
   private let pressure = DispatchSource.makeMemoryPressureSource(
     eventMask: [.warning, .critical], queue: .main)
-  var doc: MarkDocument? { docs.currentDocument as? MarkDocument }
+  var doc: MarkDocument? {
+    (docs.currentDocument ?? NSApp.mainWindow?.windowController?.document
+      ?? (docs.documents.count == 1 ? docs.documents.first : nil)) as? MarkDocument
+  }
   func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
     !CommandLine.arguments.contains("--measure")
   }
@@ -32,11 +35,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     for (n, name) in ["System Language · 跟随系统", "English", "简体中文"].enumerated() {
       add(name, "", "language", [], n)
     }
+    add(tr("Image Folder…", "图片目录…"), "", "command", [], 17)
+    add(tr("Auto-save", "自动保存"), "", "command", [], 18)
+    m.items.last?.state = MarkDocument.automatic ? .on : .off
     m.addItem(.separator())
     add(tr("Hide", "隐藏"), "h", "hide")
     add(tr("Quit", "退出"), "q", "terminate")
     m = menu(tr("File", "文件"))
     add(tr("New", "新建"), "n", "newDocument")
+    add(tr("New Tab", "新建标签页"), "t", "command", .command, 15)
     add(tr("Open…", "打开…"), "o", "openDocument")
     add(tr("Open Folder…", "打开文件夹…"), "o", "command", [.command, .shift], 10)
     let recent = NSMenu(title: tr("Open Recent", "最近打开"))
@@ -67,6 +74,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     add(tr("Bold", "粗体"), "b", "command", .command, 7)
     add(tr("Italic", "斜体"), "i", "command", .command, 8)
     add(tr("Link", "链接"), "k", "command", .command, 9)
+    add(tr("Toggle Task", "切换任务完成状态"), "d", "command", [.command, .shift], 16)
     m = menu(tr("View", "视图"))
     add(tr("Toggle Source", "切换源码"), "/", "command", .command, 11)
     add(tr("Sidebar", "侧栏"), "s", "command", [.control, .command], 12)
@@ -100,6 +108,48 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     a.runModal()
   }
   @objc func command(_ sender: NSMenuItem) {
+    if sender.tag == 17 {
+      let alert = NSAlert()
+      alert.messageText = tr("Image subfolder", "图片子目录")
+      alert.informativeText = tr(
+        "Letters, numbers, _ or -. Applies to new images.", "可用文字、数字、下划线和短横线。仅影响新图片。")
+      let field = NSTextField(string: Images.folder)
+      field.frame = NSMakeRect(0, 0, 260, 24)
+      alert.accessoryView = field
+      alert.addButton(withTitle: tr("Save", "保存"))
+      alert.addButton(withTitle: tr("Cancel", "取消"))
+      if alert.runModal() == .alertFirstButtonReturn {
+        if Images.valid(field.stringValue) {
+          UserDefaults.standard.set(field.stringValue, forKey: "AssetFolder")
+        } else {
+          NSSound.beep()
+        }
+      }
+      return
+    }
+    if sender.tag == 18 {
+      UserDefaults.standard.set(MarkDocument.automatic, forKey: "ManualSave")
+      sender.state = MarkDocument.automatic ? .on : .off
+      for case let doc as MarkDocument in docs.documents where doc.isDocumentEdited {
+        doc.scheduleProtection()
+      }
+      return
+    }
+    if sender.tag == 15 {
+      let parent = doc?.editor.window
+      do {
+        guard let newDoc = try docs.openUntitledDocumentAndDisplay(true) as? MarkDocument else {
+          return
+        }
+        if let parent, let child = newDoc.editor.window, child !== parent,
+          !(parent.tabbedWindows ?? []).contains(child)
+        {
+          parent.addTabbedWindow(child, ordered: .above)
+          child.makeKeyAndOrderFront(nil)
+        }
+      } catch { NSApp.presentError(error) }
+      return
+    }
     if sender.tag == 10 && doc == nil { docs.newDocument(nil) }
     guard let d = doc else { return }
     let e = d.editor
@@ -111,6 +161,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     case 10: d.folder()
     case 11: d.switchMode()
     case 12: d.toggleSide()
+    case 16: e.toggleTask(at: e.selectedRange().location)
     default:
       e.size = max(12, min(32, e.size + (sender.tag == 13 ? 1 : -1)))
       e.refresh()
@@ -119,14 +170,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     pressure.setEventHandler { [weak self] in
       for case let d as MarkDocument in self?.docs.documents ?? [] {
+        d.editor.images.purge()
         if d.tabs.selectedSegment == 1, let root = d.root { d.root = Node(root.url) }
 
       }
     }
     pressure.resume()
-    NSApp.activate(ignoringOtherApps: true)
+    #if !INTEGRATION && !MEASURE
+      NSApp.activate(ignoringOtherApps: true)
+    #endif
     #if MEASURE
       Task { await measure() }
+    #else
+      restoreDrafts()
     #endif
   }
 }

@@ -58,6 +58,15 @@ extension Editor {
       visit(kind, full, box)
     }
   }
+  override func drawBackground(in rect: NSRect) {
+    super.drawBackground(in: rect)
+    guard !source, !index.fences.isEmpty else { return }
+    decorations(rect) { kind, r, box in
+      guard kind == "code" || kind == "fence" else { return }
+      NSColor.secondaryLabelColor.withAlphaComponent(0.09).setFill()
+      box.insetBy(dx: -5, dy: 0).fill()
+    }
+  }
   override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)
     decorations(dirtyRect) { kind, r, b in

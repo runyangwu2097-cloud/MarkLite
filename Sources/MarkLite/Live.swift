@@ -62,7 +62,7 @@ extension Editor {
     let active = touches(line)
     if index.code(line.location) {
       store.addAttributes(
-        [.font: mono, .backgroundColor: NSColor.quaternaryLabelColor], range: line)
+        [.font: mono, .decoration: "code"], range: line)
       if value.trimmingCharacters(in: .whitespaces).hasPrefix("```")
         || value.trimmingCharacters(in: .whitespaces).hasPrefix("~~~")
       {
@@ -83,11 +83,18 @@ extension Editor {
       }
       return
     }
-    if !active {
-      if Self.imageLine.firstMatch(in: value, range: local) != nil {
+    if Self.imageLine.firstMatch(in: value, range: local) != nil {
+      if active {
+        let p = NSMutableParagraphStyle()
+        p.paragraphSpacing = max(0, 190 - size - 4)
+        store.addAttribute(.paragraphStyle, value: p, range: content.lineRange(for: line))
+        store.addAttribute(.foregroundColor, value: accent, range: line)
+      } else {
         decorate("image", line, height: 190)
-        return
       }
+      return
+    }
+    if !active {
       if let kind = tableKind(line, value) {
         decorate(kind, line, height: kind == "divider" ? 2 : size + 17)
         return

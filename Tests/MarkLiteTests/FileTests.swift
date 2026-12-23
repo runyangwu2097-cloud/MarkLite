@@ -8,12 +8,12 @@ struct FileTests {
     ] {
       for data in [Data(s.utf8), Data([239, 187, 191]) + Data(s.utf8), s.data(using: .utf16)!] {
         let t = try f.decode(data)
-        precondition(t == s)
+        require(t == s)
         let encoded = try f.encode(t)
-        precondition(encoded == data)
+        require(encoded == data)
       }
     }
-    precondition((try? f.decode(Data([255]))) == nil)
+    require((try? f.decode(Data([255]))) == nil)
   }
   func testConflict() throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -25,7 +25,7 @@ struct FileTests {
     try Data("new".utf8).write(to: url)
     do {
       try f.check(url)
-      fatalError()
+      fail("unexpected success")
     } catch {}
   }
 }

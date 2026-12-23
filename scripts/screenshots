@@ -1,5 +1,8 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
+MARK_TEST_ROOT=$(mktemp -d)
+export MARK_TEST_ROOT
+trap 'rm -rf "$MARK_TEST_ROOT"' EXIT
 scripts/build -Xswiftc -DMEASURE
-MARKLITE_SAMPLE="$PWD/Examples/海风来信.md" .build/Measure.app/Contents/MacOS/MarkLite -ApplePersistenceIgnoreState YES --measure
+MARKLITE_SAMPLE="$PWD/Examples/海风来信.md" .build/Measure.app/Contents/MacOS/MLBench -ApplePersistenceIgnoreState YES --measure

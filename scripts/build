@@ -12,10 +12,12 @@ mkdir -p "$app/Contents/"{MacOS,Resources}
 cp Info.plist "$app/Contents/"
 if [[ "$dest" == .build/Measure.app ]]; then
   plutil -replace CFBundleIdentifier -string com.runyangwu.MarkLite.Performance "$app/Contents/Info.plist"
+  for key in CFBundleName CFBundleExecutable; do plutil -replace "$key" -string MLBench "$app/Contents/Info.plist"; done
   plutil -remove CFBundleDocumentTypes "$app/Contents/Info.plist"
 fi
 cp .build/release/MarkLite "$app/Contents/MacOS/"
 strip -x "$app/Contents/MacOS/MarkLite"
+if [[ "$dest" == .build/Measure.app ]]; then mv "$app/Contents/MacOS/MarkLite" "$app/Contents/MacOS/MLBench"; fi
 cp LICENSE "$app/Contents/Resources/"
 mkdir -p .build/App.iconset
 swift scripts/icon.swift .build/App.iconset

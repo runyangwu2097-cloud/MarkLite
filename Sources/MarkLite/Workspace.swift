@@ -32,7 +32,18 @@ final class Row: NSObject {
 final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDelegate,
   NSSplitViewDelegate, NSTextViewDelegate
 {
+  var journal = Journal()
+  var checkpoint: DispatchWorkItem?
+  var autosaveJob: DispatchWorkItem?
+  var saving = false, saveFailed = false, draftFailed = false
+  var protectionEnabled = false
   var format = FileFormat()
+  override var fileURL: URL? {
+    didSet {
+      editor.images.base = fileURL?.deletingLastPathComponent()
+      editor.needsDisplay = true
+    }
+  }
   var initial = ""
   let editor = Editor(frame: NSMakeRect(0, 0, 740, 600))
   let scroll = NSScrollView()
@@ -71,7 +82,12 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   ) throws {
     if url.standardizedFileURL == fileURL?.standardizedFileURL { try format.check(url) }
     try super.writeSafely(to: url, ofType: typeName, for: operation)
-    if operation != .saveToOperation { format.fingerprint = pendingDigest }
+    if operation == .saveOperation || operation == .saveAsOperation {
+      format.fingerprint = pendingDigest
+      saveFailed = false
+      draftFailed = false
+      stopProtection()
+    }
   }
   override func makeWindowControllers() {
     let w = NSWindow(
@@ -81,6 +97,15 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     #if MEASURE
       w.isRestorable = false
     #endif
+    #if INTEGRATION
+      w.alphaValue = 0
+      w.isRestorable = false
+    #endif
+    w.tabbingIdentifier = "MarkLite.Document"
+    if NSApp.delegate is App {
+      w.tabbingMode = .preferred
+      protectionEnabled = true
+    }
     w.animationBehavior = .none
     w.minSize = NSMakeSize(610, 420)
     w.center()
@@ -161,7 +186,10 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     initial = ""
     editor.delegate = self
     undoManager?.levelsOfUndo = 150
-    editor.changed = { [weak self] in self?.update() }
+    editor.changed = { [weak self] in
+      self?.update()
+      self?.scheduleProtection()
+    }
     scroll.contentView.postsBoundsChangedNotifications = true
     observer = NotificationCenter.default.addObserver(
       forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
@@ -178,6 +206,8 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     }
   }
   override func close() {
+    stopProtection()
+    editor.images.purge()
     counter?.cancel()
     if let observer { NotificationCenter.default.removeObserver(observer) }
     super.close()
@@ -326,6 +356,14 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     showStatus()
   }
   func showStatus() {
+    if draftFailed {
+      status.stringValue = tr("Recovery failed – save now", "恢复副本写入失败，请立即保存")
+      return
+    }
+    if saveFailed {
+      status.stringValue = tr("Auto-save stopped – check file and Save As", "自动保存已停止，请检查原文件并另存为")
+      return
+    }
     let p = min(editor.selectedRange().location, editor.content.length)
     let first = editor.content.lineRange(for: NSMakeRange(p, 0)).location
     let line = editor.index.line(at: first)

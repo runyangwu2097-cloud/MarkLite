@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export MARK_TEST_ROOT=$(mktemp -d)
+trap 'rm -rf "$MARK_TEST_ROOT"' EXIT
+app="$MARK_TEST_ROOT/Integration.app"
+mkdir -p "$app/Contents/MacOS"
+cp Info.plist "$app/Contents/"
+plutil -replace CFBundleIdentifier -string com.runyangwu.MarkLite.Integration "$app/Contents/Info.plist"
+for key in CFBundleName CFBundleExecutable; do plutil -replace "$key" -string MLIntegration "$app/Contents/Info.plist"; done
+swiftc -DINTEGRATION Tests/MarkLiteTests/Check.swift $(ls Sources/MarkLite/*.swift | grep -v /main.swift) Tests/Integration/main.swift -o "$app/Contents/MacOS/MLIntegration"
+codesign -f -s - "$app"
+for mode in start resume; do
+  "$app/Contents/MacOS/MLIntegration" -ApplePersistenceIgnoreState YES --measure "$mode"
+done

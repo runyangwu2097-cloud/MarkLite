@@ -2,6 +2,7 @@ import AppKit
 
 final class Editor: NSTextView, NSTextStorageDelegate {
   var index = Index()
+  let images = Images()
   var source = false
   var size: CGFloat = 17
   var changed: (() -> Void)?
@@ -25,7 +26,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     allowsUndo = true
     usesFindBar = true
     isIncrementalSearchingEnabled = true
-    registerForDraggedTypes([.fileURL])
+    registerForDraggedTypes([.fileURL, .png, .tiff])
     isAutomaticQuoteSubstitutionEnabled = false
     isAutomaticDashSubstitutionEnabled = false
     isAutomaticTextReplacementEnabled = false
@@ -47,7 +48,14 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     index.update(content, range: NSMakeRange(0, content.length), delta: content.length)
     textStorage?.delegate = self
     typingAttributes = plain
-    setSelectedRange(NSMakeRange(0, 0))
+    // Start between title and body when the document opens with a standalone ATX title.
+    let first = content.lineRange(for: NSMakeRange(0, 0))
+    let next = NSMaxRange(first)
+    let title =
+      index.headings.first?.offset == 0 && next < content.length
+      && [10, 13].contains(content.character(at: next))
+    setSelectedRange(NSMakeRange(title ? next : 0, 0))
+    focus = selectedRange()
     refresh()
   }
   override func setFrameSize(_ newSize: NSSize) {
@@ -62,10 +70,35 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     guard mask.contains(.editedCharacters) else { return }
     let start = max(0, range.location - 1)
     let end = min(content.length, NSMaxRange(range) + 1)
-    let lines = content.lineRange(for: NSMakeRange(start, end - start))
+    var lines = content.lineRange(for: NSMakeRange(start, end - start))
     let old = index.fences.count
     index.update(content, range: lines, delta: delta)
     repaintAll = repaintAll || old != index.fences.count || dirty.length > 0
+    // A pipe-row edit can change both the header above and the data rows below it.
+    if content.range(of: "|", options: [], range: lines).location != NSNotFound {
+      var lower = lines.location
+      var upper = NSMaxRange(lines)
+      while lower > 0 {
+        let prev = content.lineRange(for: NSMakeRange(lower - 1, 0))
+        if prev.location >= lower
+          || content.range(of: "|", options: [], range: prev).location == NSNotFound
+        {
+          break
+        }
+        lower = prev.location
+      }
+      while upper < content.length {
+        let next = content.lineRange(for: NSMakeRange(upper, 0))
+        if next.length == 0
+          || content.range(of: "|", options: [], range: next).location == NSNotFound
+        {
+          break
+        }
+        upper = NSMaxRange(next)
+      }
+      lines = NSMakeRange(lower, upper - lower)
+      if lines.length > 6000 { repaintAll = true }
+    }
     dirty = lines
   }
   override func didChangeText() {
@@ -133,7 +166,6 @@ final class Editor: NSTextView, NSTextStorageDelegate {
       }
     }
     store.endEditing()
-    needsDisplay = true
     typingAttributes = normal
   }
   static let tokens = try! NSRegularExpression(
@@ -220,11 +252,30 @@ extension Editor {
         forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     return objects.filter { ["md", "markdown", "txt"].contains($0.pathExtension.lowercased()) }
   }
+  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    if sender.draggingPasteboard.availableType(from: [.fileURL, .png, .tiff]) != nil {
+      return .copy
+    }
+    return super.draggingUpdated(sender)
+  }
+  override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    sender.draggingPasteboard.availableType(from: [.fileURL, .png, .tiff]) != nil
+      || super.prepareForDragOperation(sender)
+  }
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    dropped(sender).isEmpty ? super.draggingEntered(sender) : .copy
+    dropped(sender).isEmpty && imageURLs(sender.draggingPasteboard).isEmpty
+      ? super.draggingEntered(sender) : .copy
   }
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     let files = dropped(sender)
+    if files.isEmpty,
+      insertImages(
+        sender.draggingPasteboard,
+        at: NSMakeRange(
+          characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)), 0))
+    {
+      return true
+    }
     if files.isEmpty { return super.performDragOperation(sender) }
     for url in files {
       NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
