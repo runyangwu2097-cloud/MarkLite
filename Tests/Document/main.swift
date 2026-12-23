@@ -57,6 +57,14 @@ func bench(_ label: String, _ count: Int, _ action: (Int) -> Void) {
   fflush(stdout)
 }
 pump(0.1)
+func captureWindow(_ name: String) throws {
+  guard let view = w.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+  else { fail("window") }
+  w.layoutIfNeeded()
+  view.cacheDisplay(in: view.bounds, to: rep)
+  try rep.representation(using: .png, properties: [:])?.write(
+    to: out.appendingPathComponent(name + ".png"))
+}
 let text = e.string as NSString
 func positions(_ pattern: String) -> [Int] {
   (try! NSRegularExpression(pattern: pattern, options: .anchorsMatchLines)).matches(
@@ -145,5 +153,35 @@ for n in blocks {
       .firstLineHeadIndent == 11, "code layout at \(body)")
 }
 require(Data(e.string.utf8) == source)
+e.setSelectedRange(NSMakeRange(paragraph, 0))
+jump(0)
+pump()
+try captureWindow("workspace")
+d.tabs.selectedSegment = 0
+d.changeTab()
+pump()
+require(d.tree.numberOfRows > 0)
+try captureWindow("files")
+d.tabs.selectedSegment = 1
+d.changeTab()
+if d.rows.count > 2 {
+  d.tree.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+  d.jump()
+  require(e.selectedRange().location == d.rows[2].heading.offset)
+}
+d.switchMode()
+require(e.source)
+d.switchMode()
+require(!e.source && Data(e.string.utf8) == source)
+e.setSelectedRange(NSMakeRange(NSMaxRange(text.lineRange(for: NSMakeRange(c, 0))), 0))
+require(
+  d.tree.selectedRow == d.rows.lastIndex(where: { $0.heading.offset <= e.selectedRange().location })
+    ?? -1)
+w.appearance = NSAppearance(named: .darkAqua)
+w.setContentSize(NSSize(width: 880, height: 700))
+pump()
+jump(c)
+pump()
+try captureWindow("night")
 d.close()
 print("PASS invisible window and source fidelity")

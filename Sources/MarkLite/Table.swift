@@ -36,17 +36,17 @@ final class TableCells: NSObject {
     }
     for i in unassigned { distribution[i] = weights[i] * remaining / sum }
     widths = distribution
-    let font = NSFont.systemFont(ofSize: pointSize - 1, weight: header ? .semibold : .regular)
+    let font = NSFont.systemFont(ofSize: pointSize - 2, weight: header ? .semibold : .regular)
     var h: CGFloat = pointSize + 16
     var result = [NSAttributedString]()
     for (i, text) in cells.enumerated() {
       let p = NSMutableParagraphStyle()
-      p.lineSpacing = 3
+      p.lineSpacing = 5
       p.lineBreakMode = .byWordWrapping
       if rules[i].hasSuffix(":") { p.alignment = rules[i].hasPrefix(":") ? .center : .right }
       let value = NSMutableAttributedString(
         string: text,
-        attributes: [.paragraphStyle: p, .font: font, .foregroundColor: NSColor.textColor])
+        attributes: [.paragraphStyle: p, .font: font, .foregroundColor: Reading.ink])
       for match in Self.inline.matches(in: text, range: NSMakeRange(0, value.length)).reversed() {
         let r = match.range
         let code = (text as NSString).character(at: r.location) == 96
@@ -56,19 +56,19 @@ final class TableCells: NSObject {
         let f =
           code
           ? NSFont.monospacedSystemFont(ofSize: pointSize - 3, weight: .regular)
-          : NSFont.boldSystemFont(ofSize: pointSize - 1)
+          : NSFont.boldSystemFont(ofSize: pointSize - 2)
         value.replaceCharacters(
           in: r,
           with: NSAttributedString(
             string: inner,
             attributes: [
               .font: f, .paragraphStyle: p,
-              .foregroundColor: code ? NSColor.systemIndigo : NSColor.textColor,
+              .foregroundColor: code ? Reading.inline : Reading.ink,
             ]))
       }
       let measured = value.boundingRect(
         with: NSSize(width: distribution[i] - 16, height: 100000), options: Self.drawing)
-      h = max(h, ceil(measured.height) + 16)
+      h = max(h, ceil(measured.height) + 20)
       result.append(value)
     }
     height = h
@@ -76,15 +76,15 @@ final class TableCells: NSObject {
   }
   func draw(in box: NSRect, header: Bool) {
     if header {
-      NSColor.systemTeal.withAlphaComponent(0.12).setFill()
+      Reading.accent.withAlphaComponent(0.08).setFill()
       box.fill()
     }
     var x = box.minX
     for i in widths.indices {
       let rect = NSMakeRect(x, box.minY, widths[i], box.height)
-      NSColor.separatorColor.setStroke()
+      Reading.ink.withAlphaComponent(0.13).setStroke()
       NSBezierPath(rect: rect).stroke()
-      values[i].draw(with: rect.insetBy(dx: 8, dy: 6), options: Self.drawing)
+      values[i].draw(with: rect.insetBy(dx: 8, dy: 9), options: Self.drawing)
       x += widths[i]
     }
   }

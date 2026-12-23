@@ -63,21 +63,31 @@ extension Editor {
     guard !source, !index.fences.isEmpty else { return }
     guard let lm = layoutManager, let tc = textContainer else { return }
     let origin = textContainerOrigin
-    let glyphs = lm.glyphRange(forBoundingRect: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: tc)
-    let path = NSBezierPath()
+    let glyphs = lm.glyphRange(
+      forBoundingRect: rect.insetBy(dx: 0, dy: -16).offsetBy(dx: -origin.x, dy: -origin.y), in: tc)
+    Reading.code.setFill()
+    var block = NSRect.null
+    func finishBlock() {
+      if !block.isNull {
+        NSBezierPath(roundedRect: block, xRadius: 8, yRadius: 8).fill()
+        block = .null
+      }
+    }
     lm.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, range, _ in
       guard range.length > 0 else { return }
       let n = lm.characterIndexForGlyph(at: range.location)
-      let offset = n
-      if self.index.code(offset) { path.appendRect(fragment.offsetBy(dx: origin.x, dy: origin.y)) }
+      if self.index.code(n) {
+        block = block.union(fragment.offsetBy(dx: origin.x, dy: origin.y))
+      } else {
+        finishBlock()
+      }
     }
-    NSColor.secondaryLabelColor.withAlphaComponent(0.09).setFill()
-    path.fill()
+    finishBlock()
   }
   override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)
     decorations(dirtyRect) { kind, r, b in
-      let accent = NSColor.systemTeal
+      let accent = Reading.accent
       let mid = b.minY + (size + 6) / 2
       switch kind {
       case "done", "todo":

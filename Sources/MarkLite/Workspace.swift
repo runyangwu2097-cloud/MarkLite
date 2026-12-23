@@ -51,7 +51,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   let editor = Editor(frame: NSMakeRect(0, 0, 740, 600))
   let scroll = NSScrollView()
   let split = NSSplitView()
-  let side = NSView()
+  let side = NavigationPane()
   let tree = NSOutlineView()
   let status = NSTextField(labelWithString: "")
   let mode = NSSegmentedControl(
@@ -62,7 +62,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     action: nil)
   var root: Node?
   var rows = [Row]()
-  var sideWidth: CGFloat = 218
+  var sideWidth: CGFloat = 232
   var stats = ""
   var counter: DispatchWorkItem?
   var observer: NSObjectProtocol?
@@ -96,7 +96,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   }
   override func makeWindowControllers() {
     let w = NSWindow(
-      contentRect: NSMakeRect(0, 0, 980, 680),
+      contentRect: NSMakeRect(0, 0, 1080, 740),
       styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false
     )
     #if MEASURE
@@ -133,7 +133,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     button.isBordered = false
     button.toolTip = tr("Toggle sidebar", "显示或隐藏侧栏")
     let stack = NSStackView(views: [button, mode])
-    stack.spacing = 14
+    stack.spacing = 18
     stack.edgeInsets = NSEdgeInsets(top: 1, left: 6, bottom: 1, right: 14)
     stack.frame.size = stack.fittingSize
     bar.view = stack
@@ -145,9 +145,10 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     split.isVertical = true
     split.dividerStyle = .thin
     view.addSubview(split)
-    side.frame = NSMakeRect(0, 0, 218, 680)
+    side.frame = NSMakeRect(0, 0, 232, 740)
     tabs.frame = NSMakeRect(12, 694, 194, 28)
     tabs.autoresizingMask = [.width, .minYMargin]
+    tabs.segmentStyle = .rounded
     tabs.selectedSegment = 1
     tabs.target = self
     tabs.action = #selector(changeTab)
@@ -161,7 +162,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     tree.outlineTableColumn = col
     tree.headerView = nil
     tree.backgroundColor = .clear
-    tree.rowHeight = 29
+    tree.rowHeight = 32
     tree.style = .inset
     tree.indentationPerLevel = 12
     tree.delegate = self
@@ -170,13 +171,14 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     tree.action = #selector(jump)
     list.documentView = tree
     side.addSubview(list)
-    let body = NSView(frame: NSMakeRect(0, 0, 761, 680))
-    scroll.frame = NSMakeRect(0, 31, 761, 649)
+    let body = WritingPane(frame: NSMakeRect(0, 0, 847, 740))
+    scroll.frame = NSMakeRect(0, 31, 847, 709)
     scroll.autoresizingMask = [.width, .height]
     scroll.hasVerticalScroller = true
+    scroll.backgroundColor = Reading.paper
     scroll.documentView = editor
     body.addSubview(scroll)
-    status.frame = NSMakeRect(14, 7, 733, 17)
+    status.frame = NSMakeRect(14, 7, 819, 17)
     status.autoresizingMask = [.width]
     status.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     status.textColor = .secondaryLabelColor
@@ -255,6 +257,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       }
     }
     tree.reloadData()
+    markSection()
   }
   @objc func folder() {
     let panel = NSOpenPanel()
@@ -287,15 +290,34 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     -> NSView?
   {
     let field = NSTextField(labelWithString: "")
+    let cell = NSTableCellView(frame: NSMakeRect(0, 0, 180, 32))
+    var inset: CGFloat = 3
     if let node = item as? Node {
       field.stringValue = node.url.lastPathComponent
       field.toolTip = node.url.path
+      let icon = NSImageView(frame: NSMakeRect(2, 8, 16, 16))
+      icon.image = NSImage(
+        systemSymbolName: node.folder ? "folder" : "doc.text", accessibilityDescription: nil)
+      icon.contentTintColor = node.folder ? Reading.accent : .secondaryLabelColor
+      cell.addSubview(icon)
+      cell.imageView = icon
+      inset = 25
     } else if let h = (item as? Row)?.heading {
-      field.stringValue = String(repeating: "  ", count: h.level - 1) + h.title
-      field.font = .systemFont(ofSize: 13, weight: h.level == 1 ? .semibold : .regular)
+      field.stringValue = h.title.replacingOccurrences(of: "`", with: "").replacingOccurrences(
+        of: "**", with: "")
+      field.toolTip = h.title
+      inset += CGFloat(h.level - 1) * 12
+      field.textColor = h.level > 2 ? .secondaryLabelColor : .labelColor
+      field.font = .systemFont(
+        ofSize: h.level == 1 ? 14 : 13,
+        weight: h.level == 1 ? .semibold : (h.level == 2 ? .medium : .regular))
     }
     field.lineBreakMode = .byTruncatingTail
-    return field
+    field.frame = NSMakeRect(inset, 7, 180 - inset, 18)
+    field.autoresizingMask = [.width, .minYMargin, .maxYMargin]
+    cell.addSubview(field)
+    cell.textField = field
+    return cell
   }
   @objc func jump() {
     guard tree.selectedRow >= 0 else { return }
@@ -324,7 +346,26 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       }
     }
   }
+  func markSection() {
+    guard tabs.selectedSegment == 1, !editor.composing else { return }
+    let caret = editor.selectedRange().location
+    var lo = 0
+    var hi = rows.count
+    while lo < hi {
+      let mid = (lo + hi) / 2
+      if rows[mid].heading.offset <= caret { lo = mid + 1 } else { hi = mid }
+    }
+    let row = lo - 1
+    guard row != tree.selectedRow, row < tree.numberOfRows else { return }
+    if row < 0 {
+      tree.deselectAll(nil)
+      return
+    }
+    tree.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    tree.scrollRowToVisible(row)
+  }
   func syncOutline() {
+    defer { markSection() }
     let outline = editor.index.outline
     if rows.count != outline.count {
       rows = outline.map(Row.init)
@@ -375,6 +416,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   func textViewDidChangeSelection(_ notification: Notification) {
     guard !editor.composing else { return }
     editor.focusChanged()
+    markSection()
     showStatus()
   }
   override func updateChangeCount(_ change: NSDocument.ChangeType) {

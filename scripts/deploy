@@ -16,7 +16,7 @@ fi
 SIGN_ID="$identity" scripts/build
 mkdir -p "$HOME/Applications"
 tmp=$(mktemp -d "$HOME/Applications/.MarkLite.XXXXXX")
-ditto .build/MarkLite.app "$tmp/MarkLite.app"
+ditto --norsrc .build/MarkLite.app "$tmp/MarkLite.app"
 codesign --verify --strict --deep "$tmp/MarkLite.app"
 # Swap complete signed directories on the same volume. Keep the previous
 # inode tree available to an already running process for the rest of its life.

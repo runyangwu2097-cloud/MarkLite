@@ -66,7 +66,11 @@ extension Editor {
   func decorate(_ kind: String, _ range: NSRange, height: CGFloat = 0, indent: CGFloat = 0) {
     conceal(range)
     let p = NSMutableParagraphStyle()
-    p.minimumLineHeight = height > 0 ? height : size + 7
+    p.minimumLineHeight = height > 0 ? height : size + 9
+    if indent > 0 {
+      p.lineSpacing = 4
+      p.paragraphSpacing = 4
+    }
     p.firstLineHeadIndent = indent
     p.headIndent = indent
     textStorage?.addAttribute(.paragraphStyle, value: p, range: content.lineRange(for: range))
@@ -75,12 +79,12 @@ extension Editor {
   func style(_ line: NSRange, _ store: NSTextStorage) {
     let value = content.substring(with: line)
     let local = NSMakeRange(0, line.length)
-    let accent = NSColor.systemTeal
+    let accent = Reading.accent
     let mono = NSFont.monospacedSystemFont(ofSize: size - 2, weight: .regular)
     let active = touches(line)
     if index.code(line.location) {
       let p = NSMutableParagraphStyle()
-      p.lineSpacing = 2
+      p.lineSpacing = 3
       p.paragraphSpacing = 2
       p.firstLineHeadIndent = 11
       p.headIndent = 24
@@ -89,7 +93,7 @@ extension Editor {
       if value.trimmingCharacters(in: .whitespaces).hasPrefix("```")
         || value.trimmingCharacters(in: .whitespaces).hasPrefix("~~~")
       {
-        if !active { decorate("fence", line, height: 5) }
+        if !active { decorate("fence", line, height: 11) }
         return
       }
       if !value.isEmpty { highlight(line, value, store) }
@@ -131,9 +135,16 @@ extension Editor {
       switch kind {
       case 1:
         let level = content.substring(with: r).filter { $0 == "#" }.count
-        base += CGFloat([15, 9, 5, 3, 2, 1][level - 1])
-        store.addAttribute(
-          .font, value: NSFont.systemFont(ofSize: base, weight: .bold), range: line)
+        base += CGFloat([17, 10, 5, 2, 1, 0][level - 1])
+        let p = NSMutableParagraphStyle()
+        p.paragraphSpacingBefore = line.location == 0 ? 0 : (level <= 2 ? 13 : 6)
+        p.paragraphSpacing = level <= 2 ? 8 : 4
+        p.lineSpacing = 4
+        store.addAttributes(
+          [
+            .paragraphStyle: p, .foregroundColor: Reading.heading,
+            .font: NSFont.systemFont(ofSize: base, weight: level <= 2 ? .bold : .semibold),
+          ], range: line)
         if !active {
           conceal(r)
           continue
@@ -166,7 +177,10 @@ extension Editor {
         }
       case 4:
         store.addAttributes(
-          [.font: mono, .backgroundColor: NSColor.quaternaryLabelColor], range: r)
+          [
+            .font: mono, .foregroundColor: Reading.inline,
+            .backgroundColor: Reading.inline.withAlphaComponent(0.08),
+          ], range: r)
         trim = 1
       case 5:
         store.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: base), range: r)
@@ -178,7 +192,7 @@ extension Editor {
         store.addAttribute(.strikethroughStyle, value: 1, range: r)
         trim = 2
       case 8:
-        store.addAttributes([.foregroundColor: NSColor.linkColor, .underlineStyle: 1], range: r)
+        store.addAttributes([.foregroundColor: Reading.accent, .underlineStyle: 1], range: r)
         let tail = content.range(of: "](", options: [], range: r)
         if !touches(r), tail.location != NSNotFound {
           conceal(NSMakeRange(r.location, 1))

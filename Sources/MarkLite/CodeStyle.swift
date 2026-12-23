@@ -32,13 +32,13 @@ extension Editor {
       } else if m.range(at: 1).location != NSNotFound {
         color = .secondaryLabelColor
       } else if m.range(at: 2).location != NSNotFound {
-        color = .systemRed
+        color = Reading.string
       } else if m.range(at: 3).location != NSNotFound {
-        color = .systemPurple
+        color = Reading.keyword
       } else if m.range(at: 4).location != NSNotFound {
-        color = .systemIndigo
+        color = Reading.function
       } else {
-        color = .systemBlue
+        color = Reading.number
       }
       store.addAttribute(
         .foregroundColor, value: color,

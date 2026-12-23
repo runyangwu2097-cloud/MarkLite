@@ -27,15 +27,18 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   var lastViewport = NSRange()
   var plain: [NSAttributedString.Key: Any] {
     let p = NSMutableParagraphStyle()
-    p.lineSpacing = 5
-    p.paragraphSpacing = 4
+    p.lineSpacing = source ? 5 : round(size * 0.42)
+    p.paragraphSpacing = source ? 4 : 6
     return [
       .font: source
         ? NSFont.monospacedSystemFont(ofSize: size - 2, weight: .regular)
-        : NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.textColor, .paragraphStyle: p,
+        : NSFont.systemFont(ofSize: size),
+      .foregroundColor: source ? NSColor.textColor : Reading.ink, .paragraphStyle: p,
     ]
   }
   func load(_ value: String) {
+    backgroundColor = Reading.paper
+    insertionPointColor = Reading.accent
     isRichText = false
     allowsUndo = true
     usesFindBar = true
@@ -54,7 +57,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     autoresizingMask = [.width]
     textContainer?.widthTracksTextView = true
     layoutManager?.allowsNonContiguousLayout = true
-    textContainerInset = NSSize(width: 32, height: 34)
+    textContainerInset = NSSize(width: 32, height: 42)
     newline = value.first(where: { $0.isNewline }).map(String.init) ?? "\n"
     textStorage?.delegate = nil
     revision &+= 1
@@ -90,8 +93,8 @@ final class Editor: NSTextView, NSTextStorageDelegate {
       repaintAll = true
       requestViewportPaint()
     }
-    let x = max(24, (newSize.width - 710) / 2)
-    if abs(textContainerInset.width - x) > 1 { textContainerInset = NSSize(width: x, height: 34) }
+    let x = max(24, min(52, newSize.width * 0.065), (newSize.width - 736) / 2)
+    if abs(textContainerInset.width - x) > 1 { textContainerInset = NSSize(width: x, height: 42) }
   }
   func textStorage(
     _ storage: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions, range: NSRange,
@@ -211,6 +214,9 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     store.beginEditing()
     store.setAttributes(normal, range: work)
     if !source {
+      // Keep blank Markdown separators smaller than full lines of prose.
+      let gap = NSMutableParagraphStyle()
+      gap.maximumLineHeight = round(size * 0.86)
       var i = work.location
       while i < NSMaxRange(work) {
         var end = 0
@@ -218,6 +224,8 @@ final class Editor: NSTextView, NSTextStorageDelegate {
         content.getLineStart(nil, end: &end, contentsEnd: &body, for: NSMakeRange(i, 0))
         if (body > i || index.code(i)) && body - i < 16384 {
           style(NSMakeRange(i, body - i), store)
+        } else if body == i && end > i {
+          store.addAttribute(.paragraphStyle, value: gap, range: NSMakeRange(i, end - i))
         }
         i = end
       }
