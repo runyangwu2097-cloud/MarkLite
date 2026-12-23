@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+export MARK_TEST_ROOT=$(mktemp -d)
+trap 'rm -rf "$MARK_TEST_ROOT"' EXIT
+input=$(realpath "$1")
+mkdir -p "$2"
+out=$(realpath "$2")
+cd "$(dirname "$0")/.."
+src=()
+for f in Sources/MarkLite/*.swift; do [[ "$f" == */main.swift ]] || src+=("$f"); done
+nice -n 17 swiftc -O -whole-module-optimization -DINTEGRATION "${src[@]}" Tests/MarkLiteTests/Check.swift Tests/Document/main.swift -o "$MARK_TEST_ROOT/MLDocumentTest"
+nice -n 17 "$MARK_TEST_ROOT/MLDocumentTest" "$input" "$out" --measure

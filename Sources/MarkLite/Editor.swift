@@ -78,8 +78,18 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     focus = selectedRange()
     refresh()
   }
+  var inkWidth: CGFloat {
+    guard let tc = textContainer else { return 600 }
+    let width = tc.containerSize.width - 2 * tc.lineFragmentPadding
+    return width > 1 ? width : 600
+  }
   override func setFrameSize(_ newSize: NSSize) {
+    let resized = abs(newSize.width - frame.width) > 0.5
     super.setFrameSize(newSize)
+    if resized {
+      repaintAll = true
+      requestViewportPaint()
+    }
     let x = max(24, (newSize.width - 710) / 2)
     if abs(textContainerInset.width - x) > 1 { textContainerInset = NSSize(width: x, height: 34) }
   }
@@ -92,10 +102,13 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     let start = max(0, range.location - 1)
     let end = min(content.length, NSMaxRange(range) + 1)
     var lines = content.lineRange(for: NSMakeRange(start, end - start))
+    if range.location < NSMaxRange(lastViewport) { lastViewport = NSRange() }
     let old = index.fences.count
     index.update(content, range: lines, delta: delta)
     if dirty.length > 0 && dirty.location != lines.location { repaintAll = true }
-    repaintAll = repaintAll || old != index.fences.count
+    repaintAll =
+      repaintAll || old != index.fences.count
+      || index.fences.contains(where: { $0 >= lines.location && $0 < NSMaxRange(lines) })
     // A pipe-row edit can change both the header above and the data rows below it.
     if content.range(of: "|", options: [], range: lines).location != NSNotFound {
       var lower = lines.location
@@ -180,8 +193,15 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     if !repaintAll {
       if dirty.length > 0 {
         work = dirty
-      } else if NSIntersectionRange(lastViewport, visible) == visible {
-        return
+      } else {
+        // Preserve attributes in the overlap during ordinary forward/backward scrolling.
+        let overlap = NSIntersectionRange(lastViewport, visible)
+        if overlap == visible { return }
+        if overlap.length > 0 && overlap.location == visible.location {
+          work = NSMakeRange(NSMaxRange(overlap), NSMaxRange(visible) - NSMaxRange(overlap))
+        } else if overlap.length > 0 && NSMaxRange(visible) == NSMaxRange(overlap) {
+          work = NSMakeRange(visible.location, overlap.location - visible.location)
+        }
       }
     }
     if dirty.length == 0 || repaintAll { lastViewport = visible }
@@ -196,7 +216,9 @@ final class Editor: NSTextView, NSTextStorageDelegate {
         var end = 0
         var body = 0
         content.getLineStart(nil, end: &end, contentsEnd: &body, for: NSMakeRange(i, 0))
-        if body > i && body - i < 16384 { style(NSMakeRange(i, body - i), store) }
+        if (body > i || index.code(i)) && body - i < 16384 {
+          style(NSMakeRange(i, body - i), store)
+        }
         i = end
       }
     }

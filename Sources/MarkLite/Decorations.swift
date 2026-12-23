@@ -2,7 +2,7 @@ import AppKit
 
 extension Editor {
   static let separator = try! NSRegularExpression(pattern: #"^\s*\|(?:\s*:?-{3,}:?\s*\|){2,}\s*$"#)
-  func tableKind(_ line: NSRange, _ text: String) -> String? {
+  func tableKind(_ line: NSRange, _ text: String) -> (String, String)? {
     let row = text.trimmingCharacters(in: .whitespaces)
     guard row.hasPrefix("|"), row.hasSuffix("|"), row.filter({ $0 == "|" }).count >= 3 else {
       return nil
@@ -14,9 +14,9 @@ extension Editor {
       content.substring(with: content.lineRange(for: NSMakeRange(offset, 0))).trimmingCharacters(
         in: .whitespacesAndNewlines)
     }
-    if separator(row) { return "divider" }
+    if separator(row) { return ("divider", row) }
     let next = NSMaxRange(content.lineRange(for: line))
-    if next < content.length, separator(read(next)) { return "header" }
+    if next < content.length, separator(read(next)) { return ("header", read(next)) }
     var p = line.location
     while p > 0 {
       let prior = content.lineRange(for: NSMakeRange(p - 1, 0))
@@ -24,7 +24,7 @@ extension Editor {
       p = prior.location
       let above = read(p)
       if !above.hasPrefix("|") { break }
-      if separator(above) { return "row" }
+      if separator(above) { return ("row", above) }
     }
     return nil
   }
@@ -61,11 +61,18 @@ extension Editor {
   override func drawBackground(in rect: NSRect) {
     super.drawBackground(in: rect)
     guard !source, !index.fences.isEmpty else { return }
-    decorations(rect) { kind, r, box in
-      guard kind == "code" || kind == "fence" else { return }
-      NSColor.secondaryLabelColor.withAlphaComponent(0.09).setFill()
-      box.insetBy(dx: -5, dy: 0).fill()
+    guard let lm = layoutManager, let tc = textContainer else { return }
+    let origin = textContainerOrigin
+    let glyphs = lm.glyphRange(forBoundingRect: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: tc)
+    let path = NSBezierPath()
+    lm.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, range, _ in
+      guard range.length > 0 else { return }
+      let n = lm.characterIndexForGlyph(at: range.location)
+      let offset = n
+      if self.index.code(offset) { path.appendRect(fragment.offsetBy(dx: origin.x, dy: origin.y)) }
     }
+    NSColor.secondaryLabelColor.withAlphaComponent(0.09).setFill()
+    path.fill()
   }
   override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)
@@ -101,28 +108,9 @@ extension Editor {
         NSColor.separatorColor.setFill()
         NSMakeRect(b.minX, b.midY, b.width, 1).fill()
       case "header", "row":
-        let cells = content.substring(with: r).trimmingCharacters(in: .whitespaces).dropFirst()
-          .dropLast().split(separator: "|", omittingEmptySubsequences: false)
-        guard !cells.isEmpty else { return }
-        let width = b.width / CGFloat(cells.count)
-        let p = NSMutableParagraphStyle()
-        p.lineBreakMode = .byTruncatingTail
-        for (i, cell) in cells.enumerated() {
-          let box = NSMakeRect(b.minX + CGFloat(i) * width, b.minY, width, b.height)
-          if kind == "header" {
-            accent.withAlphaComponent(0.13).setFill()
-            box.fill()
-          }
-          NSColor.separatorColor.setStroke()
-          NSBezierPath(rect: box).stroke()
-          (cell.trimmingCharacters(in: .whitespaces) as NSString).draw(
-            in: box.insetBy(dx: min(9, width / 3), dy: 5),
-            withAttributes: [
-              .font: NSFont.systemFont(
-                ofSize: size - 1, weight: kind == "header" ? .semibold : .regular),
-              .foregroundColor: NSColor.textColor, .paragraphStyle: p,
-            ])
-        }
+        let cells =
+          textStorage?.attribute(.tableCells, at: r.location, effectiveRange: nil) as? TableCells
+        cells?.draw(in: b, header: kind == "header")
       case "image": drawImageLine(r, in: b)
       default: break
       }

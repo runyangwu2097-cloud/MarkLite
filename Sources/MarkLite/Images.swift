@@ -5,9 +5,17 @@ final class Images {
   static let queue = DispatchQueue(label: "MarkLite.thumbnails", qos: .userInitiated)
   static let supported = ["png", "jpg", "jpeg", "heic", "gif", "tif", "tiff", "webp", "bmp"]
   static var folder: String { UserDefaults.standard.string(forKey: "AssetFolder") ?? "assets" }
-  var base: URL? { didSet { if base != oldValue { purge() } } }
+  var base: URL? {
+    didSet {
+      if base != oldValue {
+        ratios.removeAll()
+        purge()
+      }
+    }
+  }
   let cache = NSCache<NSURL, NSImage>()
   private var loading = Set<URL>()
+  private var ratios = [URL: CGFloat]()
   private var failed = Set<URL>()
   private var generation = 0
   init() {
@@ -29,14 +37,20 @@ final class Images {
     let target = root.appendingPathComponent(path.removingPercentEncoding ?? path)
       .standardizedFileURL.resolvingSymlinksInPath()
     guard target.path.hasPrefix(root.path + "/"),
-      Self.supported.contains(target.pathExtension.lowercased())
+      (Self.supported + ["svg"]).contains(target.pathExtension.lowercased())
     else { return nil }
     return target
   }
   static func thumbnail(_ url: URL) -> CGImage? {
-    guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-      let src = CGImageSourceCreateWithURL(url as CFURL, nil)
+    guard let meta = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+      meta.isRegularFile == true
     else { return nil }
+    if url.pathExtension.lowercased() == "svg" {
+      guard let count = meta.fileSize, count <= 2_000_000, let data = try? Data(contentsOf: url)
+      else { return nil }
+      return diagram(data)
+    }
+    guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
     return CGImageSourceCreateThumbnailAtIndex(
       src, 0,
       [
@@ -44,6 +58,10 @@ final class Images {
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 1400,
       ] as CFDictionary)
+  }
+  func height(for path: String, width: CGFloat) -> CGFloat {
+    guard let url = local(path), let ratio = ratios[url] else { return 190 }
+    return min(960, max(70, ceil(width * ratio) + 8))
   }
   func preview(_ url: URL, redraw: @escaping () -> Void) -> NSImage? {
     if let result = cache.object(forKey: url as NSURL) { return result }
@@ -56,6 +74,8 @@ final class Images {
         guard let self, version == self.generation else { return }
         self.loading.remove(url)
         if let image {
+          if self.ratios.count > 512 { self.ratios.removeAll() }
+          self.ratios[url] = CGFloat(image.height) / CGFloat(image.width)
           self.cache.setObject(
             NSImage(cgImage: image, size: .zero), forKey: url as NSURL,
             cost: image.bytesPerRow * image.height)
@@ -97,13 +117,23 @@ extension Editor {
     let alt = (text as NSString).substring(with: match.range(at: 1))
     var message = tr("Local relative images only", "仅预览文档目录内的本地图片")
     if let url = images.local(path) {
-      if let image = images.preview(url, redraw: { [weak self] in self?.needsDisplay = true }) {
+      if let image = images.preview(
+        url,
+        redraw: { [weak self] in
+          guard let self else { return }
+          if abs(self.images.height(for: path, width: self.inkWidth) - box.height) > 1 {
+            self.repaintAll = true
+            self.requestViewportPaint()
+          }
+          self.needsDisplay = true
+        })
+      {
         let scale = min(box.width / image.size.width, (box.height - 8) / image.size.height)
         let w = image.size.width * scale
         let h = image.size.height * scale
         image.draw(
           in: NSMakeRect(box.midX - w / 2, box.midY - h / 2, w, h), from: .zero,
-          operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+          operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.low.rawValue])
         return
       }
       message = images.hasFailed(url) ? tr("Image unavailable", "图片无法读取") : tr("Loading…", "正在加载…")

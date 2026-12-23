@@ -79,43 +79,48 @@ extension Editor {
     let mono = NSFont.monospacedSystemFont(ofSize: size - 2, weight: .regular)
     let active = touches(line)
     if index.code(line.location) {
-      store.addAttributes(
-        [.font: mono, .decoration: "code"], range: line)
+      let p = NSMutableParagraphStyle()
+      p.lineSpacing = 2
+      p.paragraphSpacing = 2
+      p.firstLineHeadIndent = 11
+      p.headIndent = 24
+      p.tailIndent = -10
+      store.addAttributes([.font: mono, .paragraphStyle: p], range: content.lineRange(for: line))
       if value.trimmingCharacters(in: .whitespaces).hasPrefix("```")
         || value.trimmingCharacters(in: .whitespaces).hasPrefix("~~~")
       {
         if !active { decorate("fence", line, height: 5) }
         return
       }
-      for m in Self.syntax.matches(in: value, range: local) {
-        let color: NSColor
-        if m.range(at: 1).location != NSNotFound {
-          let first = (value as NSString).character(at: m.range.location)
-          color = first == 47 || first == 35 ? .secondaryLabelColor : .systemRed
-        } else {
-          color = m.range(at: 2).location != NSNotFound ? .systemPurple : .systemBlue
-        }
-        store.addAttribute(
-          .foregroundColor, value: color,
-          range: NSMakeRange(line.location + m.range.location, m.range.length))
-      }
+      if !value.isEmpty { highlight(line, value, store) }
       return
     }
-    if Self.imageLine.firstMatch(in: value, range: local) != nil {
+    if let image = Self.imageLine.firstMatch(in: value, range: local) {
+      let height = images.height(
+        for: (value as NSString).substring(with: image.range(at: 2)), width: inkWidth)
       if active {
         let p = NSMutableParagraphStyle()
-        p.paragraphSpacing = max(0, 190 - size - 4)
+        p.paragraphSpacing = max(0, height - size - 4)
         store.addAttribute(.paragraphStyle, value: p, range: content.lineRange(for: line))
         store.addAttribute(.foregroundColor, value: accent, range: line)
       } else {
-        decorate("image", line, height: 190)
+        decorate("image", line, height: height)
       }
       return
     }
     if !active {
-      if let kind = tableKind(line, value) {
-        decorate(kind, line, height: kind == "divider" ? 2 : size + 17)
-        return
+      if let (kind, divider) = tableKind(line, value) {
+        if kind == "divider" {
+          decorate(kind, line, height: 2)
+          return
+        }
+        if let cells = TableCells(
+          row: value, divider: divider, width: inkWidth, pointSize: size, header: kind == "header")
+        {
+          decorate(kind, line, height: cells.height)
+          store.addAttribute(.tableCells, value: cells, range: line)
+          return
+        }
       }
     }
     var base = size

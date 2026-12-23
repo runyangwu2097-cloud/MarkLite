@@ -58,14 +58,18 @@ struct Index {
     headings.replaceSubrange(firstHeading..<afterHeading, with: replacements)
     fences.sort()
   }
-  func code(_ offset: Int) -> Bool {
+  func openingFence(_ offset: Int) -> Int? {
     var lo = 0
     var hi = fences.count
     while lo < hi {
       let mid = (lo + hi) / 2
       if fences[mid] < offset { lo = mid + 1 } else { hi = mid }
     }
-    return lo % 2 == 1 || (lo < fences.count && fences[lo] == offset)
+    if lo % 2 == 1 { return fences[lo - 1] }
+    return lo < fences.count && fences[lo] == offset ? fences[lo] : nil
+  }
+  func code(_ offset: Int) -> Bool {
+    openingFence(offset) != nil
   }
   var outline: [Heading] { headings.filter { !code($0.offset) } }
 }

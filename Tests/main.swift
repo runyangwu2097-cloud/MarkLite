@@ -183,3 +183,18 @@ ime.setMarkedText(
 ime.unmarkText()
 require(changes.last == ime.string && changes.count == 2, "unmark commits once")
 print("PASS no intermediate pinyin callbacks and exactly one committed change")
+let diagramStart = #"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">"#
+func decodeDiagram(_ body: String) -> CGImage? {
+  Images.diagram(Data((diagramStart + body + "</svg>").utf8))
+}
+require(decodeDiagram(#"<rect width="50" height="30" fill="red"/>"#)?.height == 700)
+for bad in ["<script/>", #"<image href="file:///test"/>"#, #"<rect fill="url(other)"/>"#] {
+  require(decodeDiagram(bad) == nil)
+}
+let sentence = String(repeating: "长句换行", count: 60)
+let rendered = TableCells(
+  row: "| **标题** | " + sentence + " |", divider: "| --- | --------- |", width: 420, pointSize: 16,
+  header: false)
+require(rendered?.values.map { $0.string } == ["标题", sentence])
+require((rendered?.height ?? 0) > 100)
+print("PASS static diagrams and wrapped table cells")

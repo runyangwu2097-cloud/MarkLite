@@ -1,0 +1,149 @@
+import AppKit
+
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
+let input = URL(fileURLWithPath: CommandLine.arguments[1])
+let out = URL(fileURLWithPath: CommandLine.arguments[2])
+let source = try Data(contentsOf: input)
+let d = MarkDocument()
+try d.read(from: source, ofType: "Markdown")
+d.fileURL = input
+d.makeWindowControllers()
+let e = d.editor
+guard let w = e.window, let lm = e.layoutManager, let tc = e.textContainer else {
+  fail("missing editor")
+}
+func pump(_ seconds: Double = 0.03) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
+func render() -> NSBitmapImageRep {
+  require(!w.isVisible)
+  let area = e.visibleRect
+  guard let rep = e.bitmapImageRepForCachingDisplay(in: area) else { fail("no bitmap") }
+  e.cacheDisplay(in: area, to: rep)
+  return rep
+}
+func jump(_ n: Int) {
+  for _ in 0..<3 {
+    let r = NSMakeRange(n, 0)
+    e.scrollRangeToVisible(r)
+    e.paint()
+    let box = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: n), effectiveRange: nil)
+    e.scroll(NSPoint(x: 0, y: max(0, box.minY + e.textContainerOrigin.y - 20)))
+    e.paint()
+  }
+}
+func snap(_ name: String, _ n: Int) throws {
+  jump(n)
+  _ = render()
+  pump(0.15)
+  let rep = render()
+  print(name, e.visibleRect, rep.pixelsWide, rep.pixelsHigh)
+  try rep.representation(using: .png, properties: [:])?.write(
+    to: out.appendingPathComponent(name + ".png"))
+}
+func bench(_ label: String, _ count: Int, _ action: (Int) -> Void) {
+  var samples = [Double]()
+  for i in 0..<count {
+    autoreleasepool {
+      let start = ProcessInfo.processInfo.systemUptime
+      action(i)
+      samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+    }
+    pump(0.002)
+  }
+  let s = samples.sorted()
+  print(
+    label, "P50", s[count / 2], "P95", s[Int(ceil(Double(count) * 0.95)) - 1], "max", s.last ?? 0,
+    "over16", s.filter { $0 > 16 }.count)
+  fflush(stdout)
+}
+pump(0.1)
+let text = e.string as NSString
+func positions(_ pattern: String) -> [Int] {
+  (try! NSRegularExpression(pattern: pattern, options: .anchorsMatchLines)).matches(
+    in: text as String, range: NSMakeRange(0, text.length)
+  ).map { $0.range.location }
+}
+let images = positions(#"^!\["#)
+let tables = positions(#"^\|\s*:?-{3,}"#)
+let blocks = positions(#"^```\w+"#)
+print("length", text.length, "images", images.count, "tables", tables.count, "code", blocks.count)
+let c = positions(#"^```c$"#).first ?? blocks.first ?? 0
+if let row = tables.first { try snap("table", max(0, row - 1)) }
+if let image = images.first { try snap("image", image) }
+if !blocks.isEmpty { try snap("code", c) }
+jump(0)
+bench("scroll+bitmap", 120) { i in
+  let dy: CGFloat = i < 100 ? 156 : -156
+  e.scroll(NSPoint(x: 0, y: max(0, e.visibleRect.minY + dy)))
+  e.paint()
+  _ = render()
+}
+guard let paragraph = positions(#"^[\p{Han}]{4}.{22}"#).first else {
+  fail("Chinese benchmark paragraph missing")
+}
+jump(paragraph)
+bench("cursor", 180) { i in
+  e.setSelectedRange(NSMakeRange(paragraph + i % 22, 0))
+  lm.ensureLayout(forCharacterRange: e.selectedRange())
+}
+let missing = NSMakeRange(NSNotFound, 0)
+bench("composition", 40) { i in
+  for s in ["z", "zh", "zhon", "zhong"] {
+    e.setMarkedText(s, selectedRange: NSMakeRange(s.utf16.count, 0), replacementRange: missing)
+  }
+  e.insertText("中", replacementRange: missing)
+  require(!e.hasMarkedText())
+}
+let originalRange = NSMakeRange(paragraph + 179 % 22, 40)
+require(e.content.substring(with: originalRange) == String(repeating: "中", count: 40))
+e.replace(originalRange, "")
+require(Data(e.string.utf8) == source, "source changed")
+let starts = positions(#"^."#)
+bench("cross-line cursor", min(180, starts.count)) { i in
+  let range = NSMakeRange(starts[i], 0)
+  e.setSelectedRange(range)
+  e.scrollRangeToVisible(range)
+  e.paint()
+  lm.ensureLayout(forCharacterRange: range)
+}
+e.setSelectedRange(NSMakeRange(0, 0))
+w.setContentSize(NSSize(width: w.contentView!.bounds.width, height: 1000))
+pump()
+for (i, n) in images.enumerated() {
+  try snap("img-\(i)", n)
+  let r = text.lineRange(for: NSMakeRange(n, 0))
+  guard
+    let match = Editor.imageLine.firstMatch(
+      in: text as String, options: .withTransparentBounds, range: NSMakeRange(n, r.length - 1)),
+    let url = e.images.local(text.substring(with: match.range(at: 2)))
+  else { fail("invalid local image") }
+  require(e.images.cache.object(forKey: url as NSURL) != nil, "image missing")
+}
+for (i, n) in tables.enumerated() {
+  try snap("tbl-\(i)", text.lineRange(for: NSMakeRange(max(0, n - 1), 0)).location)
+}
+for n in positions(#"^\|"#) where !tables.contains(n) {
+  jump(n)
+  require(
+    e.textStorage?.attribute(.tableCells, at: n, effectiveRange: nil) is TableCells,
+    "row missing at \(n)")
+}
+var languages = Set<String>()
+for n in blocks {
+  let line = text.lineRange(for: NSMakeRange(n, 0))
+  let body = NSMaxRange(line)
+  let lang = text.substring(with: line)
+  if languages.insert(lang).inserted {
+    try snap("lang-\(languages.count)", body)
+  } else {
+    jump(body)
+    _ = render()
+  }
+  require(e.index.code(body))
+  require(
+    (e.textStorage?.attribute(.paragraphStyle, at: body, effectiveRange: nil) as? NSParagraphStyle)?
+      .firstLineHeadIndent == 11, "code layout at \(body)")
+}
+require(Data(e.string.utf8) == source)
+d.close()
+print("PASS invisible window and source fidelity")
