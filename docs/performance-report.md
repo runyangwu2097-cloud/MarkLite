@@ -1,5 +1,7 @@
 # Release measurements · 0.2.0
 
+See [0.2.1 installed-binary tests and background measurements](stability-0.2.1.md) for the newer build.
+
 macOS 26.7.3, arm64, Swift 6.3.3. Run scripts/benchmark. One separate optimized MLBench process per sample. Each process verifies one visible editor and no restored documents. The background run orders the window behind other windows. It cannot represent foreground compositing or keyboard-to-screen latency.
 
 | UTF-16 units | Launch ms | Stable MiB | Peak MiB | Idle CPU % | P95 ms | 2 s after input MiB |

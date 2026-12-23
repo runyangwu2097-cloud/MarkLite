@@ -6,7 +6,7 @@ A native, local Markdown editor for macOS 13+. Write in a centered column, jump 
 
 ![MarkLite showing a Chinese travel journal](docs/light.png)
 
-## Try 0.2.0
+## Try 0.2.1
 
 Use a Mac with Swift 5.9 or newer and Command Line Tools. From the repository root run the following.
 
@@ -23,9 +23,11 @@ Live mode reveals Markdown around the caret. Toggle tasks, edit pipe tables one 
 
 ## Development and packaging
 
-- Run `scripts/benchmark` and `scripts/screenshots` in a logged-in graphical session. Only these builds include instrumentation. Window capture requires screen recording permission.
+- Run `scripts/benchmark` and `scripts/screenshots` in a logged-in graphical session. Use scripts/stability for invisible editor timings. An installed binary accepts --check-editor for an in-memory smoke test. Window capture requires screen recording permission.
 - `scripts/deploy` installs a development-signed copy under ~/Applications. To pin an identity set MARKLITE_ID. Increase CFBundleVersion on upgrades.
 - `scripts/package` builds a separate ad hoc signed ZIP and checksum for the host architecture. No Developer ID or notarization. Gatekeeper may block downloaded copies.
 - For authorized maintainers only, push the tested commit to main and run `scripts/release --notes .build/release-notes.md`. If post-upload verification fails, keep dist and rerun with `--verify-only` on the same commit. The script compares the tag, bytes, checksum, signature and version before deleting the two local assets.
 
 MIT licensed. No GitHub Release has been published for this preview.
+
+[0.2.1 stability report](docs/stability-0.2.1.md). For a live upgrade, `scripts/deploy --keep-running` exchanges signed bundles and keeps the previous bundle. Restart at a convenient time to load the new executable.

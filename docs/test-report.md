@@ -1,5 +1,7 @@
 # Verification · 0.2.0
 
+See [0.2.1 installed-binary tests and background measurements](stability-0.2.1.md) for the newer build.
+
 Apple Silicon, macOS 26.7.3, Swift 6.3.3. Deployment target 13.0. [0.1 checks](test-0.1.md) remain in the suite.
 
 - scripts/test passed exact-byte encoding and newline checks, external conflict rejection, safe save, programmatic marked text, undo/redo, outline, selection, menu bindings, find bar and large edits. Additional checks passed for focus reveal, selection expansion, mode changes, task toggling, table editing, code color, private clipboard, asset bytes, blocked remote and escaping paths, 2400 × 720 to 1400 × 420 thumbnail, cache purge and draft persistence.

@@ -6,7 +6,7 @@
 
 ![深色界面](docs/dark.png)
 
-## 试用 0.2.0
+## 试用 0.2.1
 
 需要 Swift 5.9 或更高版本及命令行开发工具。在项目根目录运行以下命令。
 
@@ -26,3 +26,5 @@ open -a "$PWD/.build/MarkLite.app" Examples/海风来信.md
 在有图形桌面的会话中运行 scripts/benchmark 和 scripts/screenshots，后者需要录屏权限。scripts/deploy 使用本机开发身份安装到 ~/Applications，升级时递增 CFBundleVersion。scripts/package 独立生成当前架构的临时签名 ZIP 和 SHA-256 文件，未经公证，下载后可能被系统拦截。正式发布和回下载验证流程见英文 README。
 
 MIT 协议。本预览版尚未发布 GitHub Release。
+
+[0.2.1 稳定性与性能验证](docs/stability-0.2.1.md)。使用 scripts/deploy --keep-running 可在不退出应用的情况下安装更新，旧进程会在下次正常重启后切换到新版。
