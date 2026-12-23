@@ -63,7 +63,7 @@ final class Images {
   }
   func height(for path: String, width: CGFloat) -> CGFloat {
     guard let url = local(path), let ratio = ratios[url] else { return 190 }
-    return min(960, max(70, ceil(width * ratio) + 8))
+    return min(4096, max(70, ceil(width * ratio) + 8))
   }
   func preview(_ url: URL, width: CGFloat = 1024, redraw: @escaping () -> Void) -> NSImage? {
     let pixels =
@@ -117,7 +117,6 @@ final class Images {
 }
 
 extension Editor {
-  var imageWidth: CGFloat { round(max(inkWidth, min(1024, bounds.width - 96))) }
   func drawImageLine(_ range: NSRange, in box: NSRect) {
     guard box.intersects(visibleRect) else { return }
     let text = content.substring(with: range)
@@ -131,7 +130,7 @@ extension Editor {
         url, width: box.width,
         redraw: { [weak self] in
           guard let self else { return }
-          if abs(self.images.height(for: path, width: self.imageWidth) - box.height) > 1 {
+          if abs(self.images.height(for: path, width: self.inkWidth) - box.height) > 1 {
             self.repaintAll = true
             self.requestViewportPaint()
           }
@@ -139,10 +138,10 @@ extension Editor {
         })
       {
         let scale = min(box.width / image.size.width, (box.height - 8) / image.size.height)
-        let w = image.size.width * scale
+        let w = min(box.width, image.size.width * scale)
         let h = image.size.height * scale
         image.draw(
-          in: NSMakeRect(round(box.midX - w / 2), round(box.midY - h / 2), round(w), round(h)),
+          in: NSMakeRect(box.midX - w / 2, round(box.midY - h / 2), w, round(h)),
           from: .zero,
           operation: .sourceOver, fraction: 1, respectFlipped: true,
           hints: [.interpolation: NSImageInterpolation.high.rawValue])

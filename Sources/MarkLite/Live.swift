@@ -110,7 +110,7 @@ extension Editor {
     }
     if let image = Self.imageLine.firstMatch(in: value, range: local) {
       let height = images.height(
-        for: (value as NSString).substring(with: image.range(at: 2)), width: imageWidth)
+        for: (value as NSString).substring(with: image.range(at: 2)), width: inkWidth)
       if active {
         let p = NSMutableParagraphStyle()
         p.paragraphSpacing = max(0, height - size - 4)

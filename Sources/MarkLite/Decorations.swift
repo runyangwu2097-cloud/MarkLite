@@ -55,11 +55,6 @@ extension Editor {
         box.origin.x += indent - (kind == "quote" ? 12 : kind == "bullet" ? 18 : 26)
         box.size.width = 21
       }
-      if kind == "image" {
-        let center = box.midX
-        box.size.width = imageWidth
-        box.origin.x = center - imageWidth / 2
-      }
       visit(kind, full, box)
     }
   }

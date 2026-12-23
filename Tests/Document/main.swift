@@ -77,7 +77,19 @@ let blocks = positions(#"^```\w+"#)
 print("length", text.length, "images", images.count, "tables", tables.count, "code", blocks.count)
 let c = positions(#"^```c$"#).first ?? blocks.first ?? 0
 if let row = tables.first { try snap("table", max(0, row - 1)) }
-if let image = images.first { try snap("image", image) }
+func checkImageColumn(_ name: String, _ offset: Int) throws {
+  try snap(name, offset)
+  var found = false
+  e.decorations(e.visibleRect) { kind, range, box in
+    guard kind == "image", range.location == offset else { return }
+    found = true
+    let left = e.textContainerOrigin.x + tc.lineFragmentPadding
+    require(abs(box.minX - left) < 0.01 && abs(box.maxX - left - e.inkWidth) < 0.01, "image outside column")
+    print("column", name, box.width, e.inkWidth)
+  }
+  require(found, "missing image")
+}
+if let image = images.first { try checkImageColumn("image", image) }
 if !blocks.isEmpty { try snap("code", c) }
 jump(0)
 bench("scroll+bitmap", 120) { i in
@@ -202,10 +214,11 @@ w.setContentSize(NSSize(width: 1920, height: 1080))
 pump()
 print("wide", d.side.frame.width, d.split.bounds.width)
 require(!d.side.isHidden && abs(d.side.frame.width - 302.5) < 1)
-if let first = images.first { try snap("wide-image", first) }
+if let first = images.first { try checkImageColumn("wide-image", first) }
 w.appearance = NSAppearance(named: .darkAqua)
 w.setContentSize(NSSize(width: 880, height: 700))
 pump()
+if let first = images.first { try checkImageColumn("narrow-image", first) }
 jump(c)
 pump()
 try captureWindow("night")
