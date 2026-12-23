@@ -3,6 +3,7 @@ import AppKit
 final class Editor: NSTextView, NSTextStorageDelegate {
   var index = Index()
   let images = Images()
+  var outlineTimer:Timer?
   var source = false
   var previewing = false
   var folded = Set<Int>()
@@ -65,6 +66,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     newline = value.first(where: { $0.isNewline }).map(String.init) ?? "\n"
     textStorage?.delegate = nil
     previewing = false
+    stopOutlineScroll()
     revision &+= 1
     dirty = NSRange()
     pendingChange = false
@@ -110,6 +112,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   ) {
     guard mask.contains(.editedCharacters) else { return }
     previewing = false
+    stopOutlineScroll()
     revision &+= 1
     let start = max(0, range.location - 1)
     let end = min(content.length, NSMaxRange(range) + 1)
@@ -201,6 +204,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     let origin = visibleRect.origin
     expandSections(nil)
     previewing = false
+    stopOutlineScroll()
     source.toggle()
     refresh()
     scroll(origin)

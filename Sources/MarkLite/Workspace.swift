@@ -221,6 +221,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     protectionEnabled = false
     statsTicket &+= 1
     stopProtection()
+    editor.stopOutlineScroll()
     editor.images.purge()
     counter?.cancel()
     if let observer { NotificationCenter.default.removeObserver(observer) }
@@ -347,10 +348,9 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     if item is Row {
       let current = editor.index.outline
       guard tree.selectedRow < current.count else { return }
-      let r = NSMakeRange(min(current[tree.selectedRow].offset, editor.content.length), 0)
-      editor.setSelectedRange(r)
-      editor.scrollRangeToVisible(r)
-      editor.window?.makeFirstResponder(editor)
+      guard !editor.composing else { return }
+      editor.window?.makeFirstResponder(tree)
+      editor.readHeading(at: current[tree.selectedRow].offset)
     } else if let node = item as? Node {
       if node.folder {
         if tree.isItemExpanded(node) { tree.collapseItem(node) } else { tree.expandItem(node) }

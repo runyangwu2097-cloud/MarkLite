@@ -166,6 +166,7 @@ extension Editor {
     }
   }
   override func mouseDown(with event: NSEvent) {
+    stopOutlineScroll()
     let point = convert(event.locationInWindow, from: nil)
     var heading: Heading?
     foldControls(visibleRect) { h, b in if b.contains(point) { heading = h } }

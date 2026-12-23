@@ -252,9 +252,42 @@ try captureWindow("files")
 d.tabs.selectedSegment = 1
 d.changeTab()
 if d.rows.count > 2 {
+  let parent = d.rows[0].heading
+  if NSLocationInRange(d.rows[2].heading.offset, e.section(parent)) {
+    e.toggleHeading(parent)
+    require(e.folded.contains(parent.offset))
+  }
   d.tree.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
   d.jump()
-  require(e.selectedRange().location == d.rows[2].heading.offset)
+  require(e.selectedRange().location == d.rows[2].heading.offset && e.hiddenSections.isEmpty)
+  pump(0.08)
+  let last = d.rows.count - 1
+  d.tree.selectRowIndexes(IndexSet(integer: last), byExtendingSelection: false)
+  d.jump()
+  pump(0.09)
+  print("mid-scroll", e.visibleRect.minY)
+  d.tree.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+  d.jump()
+  pump(0.45)
+  let offset = d.rows[2].heading.offset
+  let line = lm.lineFragmentRect(
+    forGlyphAt: lm.glyphIndexForCharacter(at: offset), effectiveRange: nil)
+  let y = line.minY + e.textContainerOrigin.y - e.visibleRect.minY
+  print("outline", y, e.previewing, w.firstResponder === d.tree)
+  require(
+    e.outlineTimer == nil && abs(y - 24) < 3 && e.previewing && w.firstResponder !== e,
+    "reading mode")
+  require(
+    e.textStorage?.attribute(.foregroundColor, at: offset, effectiveRange: nil) as? NSColor
+      == .clear, "heading markers")
+  try captureWindow("outline")
+  d.tree.selectRowIndexes(IndexSet(integer: last), byExtendingSelection: false)
+  d.jump()
+  pump(0.07)
+  e.stopOutlineScroll()
+  let stopped = e.visibleRect.origin
+  pump(0.35)
+  require(e.outlineTimer == nil && e.visibleRect.origin == stopped, "interrupted animation")
 }
 d.switchMode()
 require(e.source)
