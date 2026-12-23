@@ -1,25 +1,42 @@
 # MarkLite
 
-[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Performance](docs/performance-report.md)
+[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.2.8)
 
-A native, local Markdown editor for macOS 13+. Write in a centered column, jump between headings, and switch to monospaced source without changing the file. Built with Swift, AppKit and TextKit 1. No accounts, network requests or web runtime.
+A native Markdown editor for Mac. Write in a single column, follow the outline through long documents and open diagrams for a closer look. MarkLite works offline with local files and requires no account.
 
-![MarkLite showing a Chinese travel journal](docs/light.png)
+**[Download MarkLite 0.2.8 for Apple Silicon](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.2.8/MarkLite-0.2.8-arm64.zip)** · [SHA-256](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.2.8/MarkLite-0.2.8-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
 
-## Try 0.2.1
+Requires macOS 13 or later. Unzip the download and drag **MarkLite.app** into Applications. The release uses an ad hoc signature and is not notarized by Apple. macOS may block it on first launch.
 
-Use a Mac with Swift 5.9 or newer and Command Line Tools. From the repository root run the following.
+![MarkLite 0.2.8 in light mode with the outline, a coastal illustration and a checklist](docs/v0.2.8/en-light.png)
+
+## Reading and writing in 0.2.8
+
+- **Navigate without editing.** Choose a heading in Outline to scroll smoothly to it. The heading stays formatted and focus stays in the sidebar. MarkLite respects Reduce Motion.
+- **Fold a section.** Click the arrow beside a heading or press ⌥⌘L. Nested headings fold with it. Press ⇧⌥⌘L to expand everything. Following the outline reveals hidden destinations.
+- **Edit in place.** Click formatted text to reveal its Markdown. Press Esc to hide the markers without moving the caret, or ⌘/ to switch between Live and Source.
+- **Inspect diagrams.** Local images, including supported static SVGs, fit the text column. Double-click to preview, pinch or scroll to zoom, drag to pan and press Esc to return to your reading position. Option-click to edit the image link.
+- **Work with structured notes.** Check off tasks, edit tables one row at a time and read syntax-highlighted code in light or dark mode. Long table cells wrap automatically.
+
+![Dark mode in MarkLite 0.2.8 showing a table, inline code and a Swift code block](docs/v0.2.8/en-dark.png)
+
+## Files and recovery
+
+Open a file with ⌘O, a folder with ⇧⌘O or a new tab with ⌘T. Save with ⌘S. Named documents auto-save after three idle seconds by default. MarkLite preserves supported encodings and line endings. If another app changes the file, use Save As and compare both copies. Recovered drafts open as untitled documents.
+
+## Build from source
+
+MarkLite uses Swift, AppKit and TextKit 1. With Swift 5.9 or later and the Command Line Tools installed, run these commands from the repository root.
 
 ```sh
 scripts/test
 scripts/integration
+scripts/stability
 scripts/build
 open -a "$PWD/.build/MarkLite.app" Examples/海风来信.md
 ```
 
-Use ⌘O to open Markdown or text, ⇧⌘O for a folder, ⌘/ for source and ⇧⌘F for replacement. Save immediately with ⌘S. Named documents save automatically after three idle seconds by default. UTF-8, optional BOM and BOM-marked UTF-16 round trip with original newlines. Conflicting writes to the original file are refused. Keep your own backups.
-
-Live mode reveals Markdown around the caret. Toggle tasks, edit pipe tables one row at a time, paste images into saved documents and use ⌘T for a native tab. Local recovery reopens drafts as untitled copies. See [verification](docs/test-report.md) and [architecture](docs/architecture.md).
+[Architecture](docs/architecture.md) · [Test report](docs/test-report.md) · [Performance](docs/performance-report.md) · [0.2.1 stability report](docs/stability-0.2.1.md)
 
 ## Development and packaging
 
@@ -28,6 +45,6 @@ Live mode reveals Markdown around the caret. Toggle tasks, edit pipe tables one 
 - `scripts/package` builds a separate ad hoc signed ZIP and checksum for the host architecture. No Developer ID or notarization. Gatekeeper may block downloaded copies.
 - For authorized maintainers only, push the tested commit to main and run `scripts/release --notes .build/release-notes.md`. If post-upload verification fails, keep dist and rerun with `--verify-only` on the same commit. The script compares the tag, bytes, checksum, signature and version before deleting the two local assets.
 
-MIT licensed. No GitHub Release has been published for this preview.
+Use `scripts/deploy --keep-running` to leave an existing session open during a local upgrade. Restart to load the new build.
 
-[0.2.1 stability report](docs/stability-0.2.1.md). For a live upgrade, `scripts/deploy --keep-running` exchanges signed bundles and keeps the previous bundle. Restart at a convenient time to load the new executable.
+[MIT License](LICENSE)
