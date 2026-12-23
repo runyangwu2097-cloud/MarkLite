@@ -5,7 +5,10 @@ Open a folder with ⇧⌘O. Click Files to browse, or Outline to jump to a headi
 
 Select text and press ⌘B, ⌘I or ⌘K for bold, italics or a link. Replace the link's url placeholder. Use ⌘1 through ⌘6 for headings, ⌘0 for body. Return continues lists, another Return on an empty item ends them. Tab inserts four spaces and Shift-Tab removes up to four leading spaces. ⌘Z undoes, ⇧⌘Z redoes. Find with ⌘F and replace with ⇧⌘F.
 
-## Live editing in 0.2.0
+## Live editing
+
+- Press Esc to hide Markdown markers without moving the caret. Click, move the caret or type to resume editing. The input method handles Esc during composition.
+- Click the arrow beside a heading or press ⌥⌘L to toggle the current section, including its subheadings. Press ⇧⌥⌘L to expand all sections. Outline navigation reveals hidden destinations. Folds last only in the current live view. Saving keeps the full document.
 
 - Click a heading or emphasized phrase to reveal its syntax. Move away to hide it. Select a range to reveal several spans or press ⌘/ for all source.
 - Click a checkbox or press ⇧⌘D on a task. Return continues with an unchecked item. Click a table row to edit it. Use outer pipes, at least two cells and three or more dashes per separator cell.

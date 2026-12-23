@@ -6,6 +6,7 @@ extension NSAttributedString.Key {
 
 extension Editor {
   func touches(_ r: NSRange) -> Bool {
+    if previewing { return false }
     let s = selectedRange()
     if s.length == 0 { return s.location >= r.location && s.location <= NSMaxRange(r) }
     return NSIntersectionRange(s, r).length > 0
@@ -26,8 +27,15 @@ extension Editor {
     guard !source, !painting, !composing, dirty.length == 0, current != previous else {
       return
     }
+    revealSelection()
     if current.length > 6000 || previous.length > 6000 {
+      previewing = false
       refresh()
+      return
+    }
+    if previewing {
+      previewing = false
+      redrawFocus()
       return
     }
     // A caret moving inside the same inline span doesn't change the rendering.

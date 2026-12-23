@@ -4,12 +4,16 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   var index = Index()
   let images = Images()
   var source = false
+  var previewing = false
+  var folded = Set<Int>()
+  var hiddenSections = [NSRange]()
   var size: CGFloat = 17
   var changed: (() -> Void)?
   var newline = "\n"
   var content: NSString { textStorage!.mutableString }
   var dirty = NSRange()
   private var inputDepth = 0
+  private var foldsChanged = false
   private var pendingChange = false
   var composing: Bool { inputDepth > 0 || hasMarkedText() }
   private(set) var revision: UInt = 0
@@ -60,9 +64,13 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     textContainerInset = NSSize(width: 32, height: 42)
     newline = value.first(where: { $0.isNewline }).map(String.init) ?? "\n"
     textStorage?.delegate = nil
+    previewing = false
     revision &+= 1
     dirty = NSRange()
     pendingChange = false
+    foldsChanged = false
+    folded = []
+    hiddenSections = []
     string = value
     index = Index()
     index.update(content, range: NSMakeRange(0, content.length), delta: content.length)
@@ -101,6 +109,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     changeInLength delta: Int
   ) {
     guard mask.contains(.editedCharacters) else { return }
+    previewing = false
     revision &+= 1
     let start = max(0, range.location - 1)
     let end = min(content.length, NSMaxRange(range) + 1)
@@ -108,6 +117,18 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     if range.location < NSMaxRange(lastViewport) { lastViewport = NSRange() }
     let old = index.fences.count
     index.update(content, range: lines, delta: delta)
+    if !folded.isEmpty {
+      let oldEnd = NSMaxRange(range) - delta
+      func shift(_ n: Int) -> Int {
+        n < range.location ? n : (n >= oldEnd ? n + delta : NSMaxRange(range))
+      }
+      hiddenSections = hiddenSections.map { r in
+        let start = shift(r.location)
+        return NSMakeRange(start, max(0, shift(NSMaxRange(r)) - start))
+      }
+      folded = Set(folded.compactMap { n in n >= range.location && n < oldEnd ? nil : shift(n) })
+      foldsChanged = true
+    }
     if dirty.length > 0 && dirty.location != lines.location { repaintAll = true }
     repaintAll =
       repaintAll || old != index.fences.count
@@ -162,7 +183,13 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     guard !composing, pendingChange else { return }
     pendingChange = false
     focus = selectedRange()
-    paint()
+    if foldsChanged {
+      foldsChanged = false
+      updateFolds()
+      revealSelection()
+    } else {
+      paint()
+    }
     changed?()
   }
   func refresh() {
@@ -172,6 +199,8 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   func toggle() {
     guard !composing else { return }
     let origin = visibleRect.origin
+    expandSections(nil)
+    previewing = false
     source.toggle()
     refresh()
     scroll(origin)
@@ -219,6 +248,11 @@ final class Editor: NSTextView, NSTextStorageDelegate {
       gap.maximumLineHeight = round(size * 0.86)
       var i = work.location
       while i < NSMaxRange(work) {
+        if let r = hiddenSections.first(where: { NSLocationInRange(i, $0) }) {
+          store.setAttributes(Self.foldStyle, range: NSIntersectionRange(r, work))
+          i = NSMaxRange(r)
+          continue
+        }
         var end = 0
         var body = 0
         content.getLineStart(nil, end: &end, contentsEnd: &body, for: NSMakeRange(i, 0))

@@ -174,6 +174,8 @@ ime.changed = { changes.append(ime.string) }
 for word in ["n", "ni", "nih", "nihao"] {
   ime.setMarkedText(
     word, selectedRange: NSMakeRange(word.count, 0), replacementRange: NSMakeRange(NSNotFound, 0))
+  ime.leaveMarkup(nil)
+  require(!ime.previewing && ime.hasMarkedText())
   require(changes.isEmpty)
 }
 ime.insertText("你好", replacementRange: NSMakeRange(NSNotFound, 0))
@@ -198,3 +200,47 @@ let rendered = TableCells(
 require(rendered?.values.map { $0.string } == ["标题", sentence])
 require((rendered?.height ?? 0) > 100)
 print("PASS static diagrams and wrapped table cells")
+v.setSelectedRange(NSMakeRange(header + 2, 0))
+let beforeEscape = v.string
+let escape = NSEvent.keyEvent(
+  with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+  characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53)!
+v.keyDown(with: escape)
+require(hidden(header) && v.selectedRange().location == header + 2 && v.string == beforeEscape)
+v.setSelectedRange(NSMakeRange(header + 3, 0))
+require(!hidden(header))
+let sections = MarkDocument()
+let foldSample =
+  "# First\nintro\n## Child\n" + String(repeating: "中文\n", count: 100)
+  + "```\n# Fake\n```\n# Last\nend"
+sections.initial = foldSample
+sections.makeWindowControllers()
+let ev = sections.editor
+let hs = ev.index.outline
+require(hs.count == 3)
+func top(_ n: Int) -> CGFloat {
+  let lm = ev.layoutManager!
+  lm.ensureLayout(for: ev.textContainer!)
+  return lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: n), effectiveRange: nil).minY
+}
+let beforeFold = top(hs[2].offset)
+ev.toggleHeading(hs[1])
+let afterFold = top(hs[2].offset)
+require(!ev.shouldChangeText(in: NSMakeRange(hs[2].offset - 1, 1), replacementString: ""))
+require(ev.folded.isEmpty && ev.string == foldSample)
+ev.toggleHeading(hs[1])
+require(afterFold - top(hs[1].offset) < 65 && beforeFold > afterFold + 1000, "section height")
+ev.toggleHeading(hs[0])
+require(top(hs[2].offset) < 80)
+let savedFold = try sections.data(ofType: "Markdown")
+require(savedFold == Data(foldSample.utf8))
+ev.toggleHeading(hs[0])
+require(ev.folded == [hs[1].offset])
+ev.replace(NSMakeRange(9, 0), "新的")
+require(ev.folded == [hs[1].offset + 2])
+ev.setSelectedRange(ev.content.range(of: "中文"))
+require(ev.folded.isEmpty && ev.string.contains("Fake"))
+ev.toggleSection(nil)
+ev.toggle()
+require(ev.folded.isEmpty && ev.source)
+print("PASS Escape, nested sections, heading offsets, hidden navigation, source and save")

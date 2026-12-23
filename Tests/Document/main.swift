@@ -157,6 +157,27 @@ e.setSelectedRange(NSMakeRange(paragraph, 0))
 jump(0)
 pump()
 try captureWindow("workspace")
+if d.rows.count > 2 {
+  let h = d.rows[1].heading
+  e.toggleHeading(h)
+  pump()
+  jump(0)
+  try captureWindow("folded")
+  var hit: NSRect?
+  e.foldControls(e.visibleRect) { heading, frame in if heading.offset == h.offset { hit = frame } }
+  guard let hit else { fail("missing fold control") }
+  require(e.hiddenSections.count == 1 && Data(e.string.utf8) == source)
+  let point = e.convert(NSPoint(x: hit.midX, y: hit.midY), to: nil)
+  guard
+    let click = NSEvent.mouseEvent(
+      with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+      windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+  else { fail("mouse") }
+  e.mouseDown(with: click)
+  require(e.folded.isEmpty && Data(e.string.utf8) == source, "expand by click")
+  pump()
+  jump(0)
+}
 d.tabs.selectedSegment = 0
 d.changeTab()
 pump()

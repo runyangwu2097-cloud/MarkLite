@@ -76,7 +76,7 @@ extension Editor {
     lm.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, range, _ in
       guard range.length > 0 else { return }
       let n = lm.characterIndexForGlyph(at: range.location)
-      if self.index.code(n) {
+      if self.index.code(n) && !self.hiddenSections.contains(where: { NSLocationInRange(n, $0) }) {
         block = block.union(fragment.offsetBy(dx: origin.x, dy: origin.y))
       } else {
         finishBlock()
@@ -85,7 +85,23 @@ extension Editor {
     finishBlock()
   }
   override func draw(_ dirtyRect: NSRect) {
+    NSGraphicsContext.saveGraphicsState()
     super.draw(dirtyRect)
+    NSGraphicsContext.restoreGraphicsState()
+    foldControls(visibleRect) { h, b in
+      let closed = folded.contains(h.offset)
+      let chevron = NSBezierPath()
+      chevron.lineWidth = 1.7
+      chevron.lineCapStyle = .round
+      chevron.lineJoinStyle = .round
+      let x = b.midX
+      let y = b.midY
+      chevron.move(to: closed ? NSPoint(x: x - 2, y: y - 4) : NSPoint(x: x - 4, y: y - 2))
+      chevron.line(to: closed ? NSPoint(x: x + 2, y: y) : NSPoint(x: x, y: y + 2))
+      chevron.line(to: closed ? NSPoint(x: x - 2, y: y + 4) : NSPoint(x: x + 4, y: y - 2))
+      (closed ? Reading.accent : NSColor.secondaryLabelColor).setStroke()
+      chevron.stroke()
+    }
     decorations(dirtyRect) { kind, r, b in
       let accent = Reading.accent
       let mid = b.minY + (size + 6) / 2
@@ -128,6 +144,18 @@ extension Editor {
   }
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
+    var heading: Heading?
+    foldControls(visibleRect) { h, b in if b.contains(point) { heading = h } }
+    if let heading {
+      toggleHeading(heading)
+      return
+    }
+    defer {
+      if previewing && !composing {
+        previewing = false
+        redrawFocus()
+      }
+    }
     var hit: (String, NSRange)?
     decorations(visibleRect) { kind, r, b in if b.contains(point) { hit = (kind, r) } }
     if let (kind, r) = hit, !event.modifierFlags.contains(.shift) {
