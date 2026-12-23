@@ -244,3 +244,11 @@ ev.toggleSection(nil)
 ev.toggle()
 require(ev.folded.isEmpty && ev.source)
 print("PASS Escape, nested sections, heading offsets, hidden navigation, source and save")
+let typography = Editor(frame: NSMakeRect(0, 0, 720, 560))
+typography.load("# A\n## B\n### C\n#### D\n##### E\n###### F\n正文")
+for (label, points) in zip(["A", "B", "C", "D", "E", "F", "正文"], [26, 22, 19, 18, 17, 16, 17]) {
+  let offset = typography.content.range(of: label).location
+  let font = typography.textStorage?.attribute(.font, at: offset, effectiveRange: nil) as? NSFont
+  require(font?.pointSize == CGFloat(points), "heading scale " + label)
+}
+print("PASS compact heading sizes and unchanged body")

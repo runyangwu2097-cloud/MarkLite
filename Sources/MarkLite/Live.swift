@@ -145,10 +145,10 @@ extension Editor {
       switch kind {
       case 1:
         let level = content.substring(with: r).filter { $0 == "#" }.count
-        base += CGFloat([17, 10, 5, 2, 1, 0][level - 1])
+        base += CGFloat([9, 5, 2, 1, 0, -1][level - 1])
         let p = NSMutableParagraphStyle()
-        p.paragraphSpacingBefore = line.location == 0 ? 0 : (level <= 2 ? 13 : 6)
-        p.paragraphSpacing = level <= 2 ? 8 : 4
+        p.paragraphSpacingBefore = line.location == 0 ? 0 : (level <= 2 ? 10 : 5)
+        p.paragraphSpacing = level <= 2 ? 6 : 3
         p.lineSpacing = 4
         store.addAttributes(
           [
