@@ -1,17 +1,12 @@
-# Verification — 0.1.0
+# Verification · 0.2.0
 
-Test host: arm64, macOS 26.7.3, Swift 6.3.3 Command Line Tools. Deployment target 13.0. Tested with a graphical login. Run `scripts/test` for the native checks. The test executable uses preconditions and exits nonzero on failure.
+Apple Silicon, macOS 26.7.3, Swift 6.3.3. Deployment target 13.0. [0.1 checks](test-0.1.md) remain in the suite.
 
-| Area | Evidence and limits |
-| --- | --- |
-| File fidelity | Passed exact byte checks for empty, Chinese, emoji, combining accents, trailing spaces, mixed LF/CRLF, UTF-8 with/without BOM, native BOM UTF-16 and 100,000 repeated lines. Rejected malformed UTF-8. |
-| Document writes | Passed temporary NSDocument safe Save As and save. Replaced the target externally and checked refusal plus unchanged external bytes. Dirty state observed after undo grouping. Power loss and simultaneous writes during the check/write interval untested. |
-| Editing | Passed heading, fenced heading exclusion, bold and inline code font assertions, mode/selection and CRLF fidelity, undo/redo, programmatic marked text composition and commit, lists and pair insertion. Physical IME candidate UI and all OS input sources unverified. |
-| Navigation | Passed sidebar width and toggle checks, menu key registration, native replace bar opening, and an edit in a generated 8,000-section document. Full keyboard event sequences and interactive replacement not exhaustively exercised. |
-| UI | Opened the Chinese sample in a running app. Inspected light 1060 × 730, dark 780 × 560 and source 650 × 470 content sizes with scripts/screenshots. Fixed initial sidebar collapse and unexpected resizing. |
-| Lifetime | scripts/benchmark checks window release over 100 cycles. See performance report. No image resources are loaded by the editor, so image release is untested until image support ships. |
-| Packaging | arm64 archive extracted and checked locally. GitHub upload and round trip intentionally unexecuted. |
+- scripts/test passed exact-byte encoding and newline checks, external conflict rejection, safe save, programmatic marked text, undo/redo, outline, selection, menu bindings, find bar and large edits. Additional checks passed for focus reveal, selection expansion, mode changes, task toggling, table editing, code color, private clipboard, asset bytes, blocked remote and escaping paths, 2400 × 720 to 1400 × 420 thumbnail, cache purge and draft persistence.
+- scripts/integration passed twice after runner isolation. It opened a generated CRLF document, saved edits on idle, refused an external overwrite, opened a second tab, checkpointed unsaved Chinese text and exited without a normal close. A second process restored a separate untitled document, checked the original bytes and removed the draft on close.
+- Three development crashes were traced to assertion traps in the original integration runner, which used the production executable name. A delayed dirty flag and assuming an active current document made the tests unreliable. The save code now checks bytes when necessary. The runner uses bounded polling, explicit document references, normal failure exits and its own executable name. A separate earlier development build failed code signature validation. Installed and packaged builds were verified independently.
+- scripts/benchmark completed all three sizes and 100 open/close cycles. See [measurements](performance-report.md).
+- Inspected native [light](light.png), [dark](dark.png), [inline focus](focus.png), [image and code](media.png) and [source](source.png) windows. Corrected table rendering across fallback font runs. Verified the installed build opened the example. No new MarkLite crash report appeared during the final checks.
+- Checked ZIP contents, version, ad hoc signature and SHA-256. No public release uploaded.
 
-Other unverified items include macOS 13 hardware, Intel, monitor handoff, direct Finder double-click associations, drag and drop, modal save/discard interactions, and real memory pressure. No file association defaults or privacy settings were changed.
-
-[Light](light.png) · [Dark](dark.png) · [Source](source.png)
+Not verified on macOS 13 hardware or Intel. Physical IME candidate UI, every drag source, multiple monitors, power loss, actual system memory pressure, long-term use and concurrent writers during replacement remain unverified. Image removal is intentionally manual. Syntax matching is a Markdown subset.

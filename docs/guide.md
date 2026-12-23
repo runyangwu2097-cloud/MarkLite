@@ -1,6 +1,14 @@
 # Writing in MarkLite
-Open a local .md, .markdown or .txt with ⌘O. From Finder use Open With → MarkLite. Start a blank document with ⌘N. Save with ⌘S, save a separate copy with ⇧⌘S, close with ⌘W. If another program modifies the file, save to a different name and compare the copies. Save regularly. This version has no automatic recovery.
+Open a local .md, .markdown or .txt with ⌘O. From Finder use Open With → MarkLite. Start a blank document with ⌘N. Save with ⌘S, save a separate copy with ⇧⌘S, close with ⌘W. If another program modifies the file, save to a different name and compare the copies. Save a new document before inserting images.
 
 Open a folder with ⇧⌘O. Click Files to browse, or Outline to jump to a heading. Drag the divider or press ⌃⌘S to hide the sidebar. Use ⌘/ for source, ⌘+ and ⌘− for size. The MarkLite menu sets the interface language after restarting.
 
 Select text and press ⌘B, ⌘I or ⌘K for bold, italics or a link. Replace the link's url placeholder. Use ⌘1 through ⌘6 for headings, ⌘0 for body. Return continues lists, another Return on an empty item ends them. Tab inserts four spaces and Shift-Tab removes up to four leading spaces. ⌘Z undoes, ⇧⌘Z redoes. Find with ⌘F and replace with ⇧⌘F.
+
+## Live editing in 0.2.0
+
+- Click a heading or emphasized phrase to reveal its syntax. Move away to hide it. Select a range to reveal several spans or press ⌘/ for all source.
+- Click a checkbox or press ⇧⌘D on a task. Return continues with an unchecked item. Click a table row to edit it. Use outer pipes, at least two cells and three or more dashes per separator cell.
+- Drop a local image file or paste a screenshot after saving. The Image Folder command sets a sibling subfolder for future imports (default assets). Removing links or undoing leaves files intact. Copy the folder when moving a document or using Save As. Preview requires a standalone relative image inside the document directory. Remote images stay offline.
+- ⌘T creates a tab. ⌘W closes one. Auto-save is on by default for named files after three idle seconds. Turn it off in the MarkLite menu. On conflict, save under a new name.
+- Local recovery checkpoints committed edits about every 0.8 s in ~/Library/Application Support/MarkLite/Recovery even with auto-save off. Recovered documents open as untitled copies. Review and save them separately. Uncommitted input and changes after the last checkpoint may be lost.

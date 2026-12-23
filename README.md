@@ -6,19 +6,20 @@ A native, local Markdown editor for macOS 13+. Write in a centered column, jump 
 
 ![MarkLite showing a Chinese travel journal](docs/light.png)
 
-## Try 0.1.0
+## Try 0.2.0
 
 Use a Mac with Swift 5.9 or newer and Command Line Tools. From the repository root run the following.
 
 ```sh
 scripts/test
+scripts/integration
 scripts/build
-open -a "$PWD/.build/MarkLite.app" Examples/山海之间.md
+open -a "$PWD/.build/MarkLite.app" Examples/海风来信.md
 ```
 
-Use ⌘O to open Markdown or text, ⇧⌘O for a folder, ⌘/ for source and ⇧⌘F for replacement. Save explicitly with ⌘S. UTF-8, optional BOM and BOM-marked UTF-16 round trip with original newlines. Conflicting writes to the original file are refused. Keep your own backups.
+Use ⌘O to open Markdown or text, ⇧⌘O for a folder, ⌘/ for source and ⇧⌘F for replacement. Save immediately with ⌘S. Named documents save automatically after three idle seconds by default. UTF-8, optional BOM and BOM-marked UTF-16 round trip with original newlines. Conflicting writes to the original file are refused. Keep your own backups.
 
-Live styling keeps delimiters visible. This is a subset of Markdown. Images, interactive tasks, rendered tables, syntax coloring, autosave and crash recovery are outside this milestone. See [verification](docs/test-report.md) and [architecture](docs/architecture.md).
+Live mode reveals Markdown around the caret. Toggle tasks, edit pipe tables one row at a time, paste images into saved documents and use ⌘T for a native tab. Local recovery reopens drafts as untitled copies. See [verification](docs/test-report.md) and [architecture](docs/architecture.md).
 
 ## Development and packaging
 

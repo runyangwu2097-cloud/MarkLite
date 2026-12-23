@@ -6,19 +6,20 @@
 
 ![深色界面](docs/dark.png)
 
-## 试用 0.1.0
+## 试用 0.2.0
 
 需要 Swift 5.9 或更高版本及命令行开发工具。在项目根目录运行以下命令。
 
 ```sh
 scripts/test
+scripts/integration
 scripts/build
-open -a "$PWD/.build/MarkLite.app" Examples/山海之间.md
+open -a "$PWD/.build/MarkLite.app" Examples/海风来信.md
 ```
 
-⌘O 打开文档，⇧⌘O 打开文件夹，⌘/ 切换模式，⇧⌘F 替换。请主动按 ⌘S 保存。保留 UTF-8、带 BOM 的 UTF-16 和原换行符。检测到原文件被外部改写时拒绝覆盖，请另存后比较。
+⌘O 打开文档，⇧⌘O 打开文件夹，⌘/ 切换模式，⇧⌘F 替换。按 ⌘S 立即保存。已有路径的文件默认在停止输入三秒后自动保存。保留 UTF-8、带 BOM 的 UTF-16 和原换行符。检测到原文件被外部改写时拒绝覆盖，请另存后比较。
 
-首版保留 Markdown 标记。图片、交互式任务列表、表格排版、代码语法着色、自动保存和崩溃恢复留待后续版本。详见[验证报告](docs/test-report.md)。
+排版模式会隐藏非编辑区域的标记。点击任务框、表格行或图片即可切换任务或编辑原文，⌘T 新建标签页。支持本地图片粘贴、基础语法高亮与异常退出草稿恢复。详见[验证报告](docs/test-report.md)。
 
 ## 开发与打包
 
