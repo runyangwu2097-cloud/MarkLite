@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+swift build -c release
+app=.build/MarkLite.app
+rm -rf "$app"
+mkdir -p "$app/Contents/"{MacOS,Resources}
+cp Info.plist "$app/Contents/"
+cp .build/release/MarkLite "$app/Contents/MacOS/"
+cp LICENSE "$app/Contents/Resources/"
+codesign -f --timestamp=none -s "${SIGN_ID:--}" "$app"
+codesign --verify --strict --deep "$app"

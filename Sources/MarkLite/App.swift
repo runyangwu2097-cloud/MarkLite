@@ -1,0 +1,61 @@
+import AppKit
+final class App:NSObject,NSApplicationDelegate{
+let docs=NSDocumentController.shared
+var doc:MarkDocument?{docs.currentDocument as? MarkDocument}
+func applicationShouldOpenUntitledFile(_ sender:NSApplication)->Bool{!CommandLine.arguments.contains("--measure")}
+func applicationWillFinishLaunching(_ notification:Notification){
+let main=NSMenu();NSApp.mainMenu=main
+func menu(_ name:String)->NSMenu{
+let item=main.addItem(withTitle:name,action:nil,keyEquivalent:"");let m=NSMenu(title:name);item.submenu=m;return m
+}
+var m=menu("MarkLite")
+func add(_ title:String,_ key:String,_ action:String,_ flags:NSEvent.ModifierFlags = .command,_ tag:Int=0){
+let i=m.addItem(withTitle:title,action:NSSelectorFromString(action+":"),keyEquivalent:key)
+i.keyEquivalentModifierMask=flags;i.tag=tag
+if ["command","language"].contains(action){i.target=self}
+}
+add(tr("About MarkLite","关于 MarkLite"),"","orderFrontStandardAboutPanel")
+for (n,name) in ["System Language · 跟随系统","English","简体中文"].enumerated(){add(name,"","language",[],n)}
+m.addItem(.separator());add(tr("Hide","隐藏"),"h","hide");add(tr("Quit","退出"),"q","terminate")
+m=menu(tr("File","文件"))
+add(tr("New","新建"),"n","newDocument");add(tr("Open…","打开…"),"o","openDocument");add(tr("Open Folder…","打开文件夹…"),"o","command",[.command,.shift],10)
+add(tr("Close","关闭"),"w","performClose");add(tr("Save","保存"),"s","saveDocument");add(tr("Save As…","另存为…"),"s","saveDocumentAs",[.command,.shift])
+m=menu(tr("Edit","编辑"))
+add(tr("Undo","撤销"),"z","undo");add(tr("Redo","重做"),"z","redo",[.command,.shift])
+for (key,en,zh,act) in [("x","Cut","剪切","cut"),("c","Copy","复制","copy"),("v","Paste","粘贴","paste"),("a","Select All","全选","selectAll")]{add(tr(en,zh),key,act)}
+add(tr("Find","查找"),"f","performTextFinderAction",.command,NSTextFinder.Action.showFindInterface.rawValue)
+add(tr("Replace","替换"),"f","performTextFinderAction",[.command,.shift],NSTextFinder.Action.showReplaceInterface.rawValue)
+m=menu(tr("Format","格式"))
+for i in 0...6{add(i==0 ? tr("Body","正文"):tr("Heading ","标题 ")+String(i),String(i),"command",.command,i)}
+add(tr("Bold","粗体"),"b","command",.command,7);add(tr("Italic","斜体"),"i","command",.command,8);add(tr("Link","链接"),"k","command",.command,9)
+m=menu(tr("View","视图"))
+add(tr("Toggle Source","切换源码"),"/","command",.command,11)
+add(tr("Sidebar","侧栏"),"s","command",[.control,.command],12)
+add(tr("Larger","放大"),"+","command",.command,13)
+add(tr("Smaller","缩小"),"-","command",.command,14)
+m=menu(tr("Window","窗口"));NSApp.windowsMenu=m
+add(tr("Minimize","最小化"),"m","performMiniaturize");add(tr("Zoom","缩放"),"","performZoom")
+}
+@objc func language(_ sender:NSMenuItem){
+UserDefaults.standard.set([nil,"en","zh"][sender.tag],forKey:"Interface")
+let a=NSAlert();a.messageText="Restart MarkLite to apply · 重启后生效";a.runModal()
+}
+@objc func command(_ sender:NSMenuItem){
+if sender.tag==10 && doc==nil{docs.newDocument(nil)}
+guard let d=doc else{return}
+let e=d.editor
+switch sender.tag{
+case 0...6:e.heading(sender.tag)
+case 7:e.wrap("**","**")
+case 8:e.wrap("*","*")
+case 9:e.wrap("[","](url)")
+case 10:d.folder()
+case 11:d.switchMode()
+case 12:d.toggleSide()
+default:e.size=max(12,min(32,e.size+(sender.tag==13 ? 1:-1)));e.refresh()
+}
+}
+func applicationDidFinishLaunching(_ notification:Notification){
+NSApp.activate(ignoringOtherApps:true)
+}
+}
