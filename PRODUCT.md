@@ -1,0 +1,1 @@
+MarkLite is for writers moving between Chinese and English local Markdown files on a Mac. Open a folder, navigate an outline, write and save without transforming source or sending it away. Safety and responsive typing outrank syntax coverage. Follow system appearance, language and keyboard conventions.

@@ -1,0 +1,2 @@
+# Architecture
+NSDocument owns open, safe replacement, change tracking and close prompts. Compare on-disk bytes against a digest before overwriting. Preserve encoding and line endings. After window creation NSTextStorage is authoritative. TextKit 1 supplies UTF-16 ranges, native undo, IME and find bar. Derive styles directly from source ranges without HTML or serialization. Index headings and fences separately from painting. Bound work to visible paragraphs on large inputs. No network or attachment cache in 0.1.

@@ -1,0 +1,1 @@
+Use a native document window. Keep navigation in a narrow resizable sidebar with a two-way switch. Center the writing column with generous margins. Use ink, muted teal for structure and a quiet status line. Preserve contrast with semantic system colors.
