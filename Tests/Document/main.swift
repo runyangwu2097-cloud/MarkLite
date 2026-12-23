@@ -198,6 +198,11 @@ e.setSelectedRange(NSMakeRange(NSMaxRange(text.lineRange(for: NSMakeRange(c, 0))
 require(
   d.tree.selectedRow == d.rows.lastIndex(where: { $0.heading.offset <= e.selectedRange().location })
     ?? -1)
+w.setContentSize(NSSize(width: 1920, height: 1080))
+pump()
+print("wide", d.side.frame.width, d.split.bounds.width)
+require(!d.side.isHidden && abs(d.side.frame.width - 302.5) < 1)
+if let first = images.first { try snap("wide-image", first) }
 w.appearance = NSAppearance(named: .darkAqua)
 w.setContentSize(NSSize(width: 880, height: 700))
 pump()

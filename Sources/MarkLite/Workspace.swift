@@ -62,7 +62,8 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     action: nil)
   var root: Node?
   var rows = [Row]()
-  var sideWidth: CGFloat = 232
+  var sideRatio: CGFloat = 302.5 / 1920
+  var sideWidth: CGFloat { max(156, min(380, split.bounds.width * sideRatio)) }
   var stats = ""
   var counter: DispatchWorkItem?
   var observer: NSObjectProtocol?
@@ -225,8 +226,28 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     if let observer { NotificationCenter.default.removeObserver(observer) }
     super.close()
   }
-  func splitView(_ splitView: NSSplitView, shouldAdjustSizeOfSubview view: NSView) -> Bool {
-    view !== side
+  func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
+    guard let body = splitView.subviews.last, body !== side, splitView.bounds.width > 0 else {
+      return
+    }
+    let bounds = splitView.bounds
+    if side.isHidden {
+      body.frame = bounds
+      return
+    }
+    let width = sideWidth
+    side.frame = NSMakeRect(0, 0, width, bounds.height)
+    let x = width + splitView.dividerThickness
+    body.frame = NSMakeRect(x, 0, max(0, bounds.width - x), bounds.height)
+  }
+  func splitView(
+    _ splitView: NSSplitView, constrainSplitPosition proposedPosition: CGFloat,
+    ofSubviewAt dividerIndex: Int
+  ) -> CGFloat {
+    if splitView.bounds.width > 0 && !side.isHidden {
+      sideRatio = max(156, min(380, proposedPosition)) / splitView.bounds.width
+    }
+    return proposedPosition
   }
   func splitView(
     _ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat,
@@ -237,7 +258,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     ofSubviewAt dividerIndex: Int
   ) -> CGFloat { min(380, splitView.bounds.width - 350) }
   @objc func toggleSide() {
-    if !side.isHidden { sideWidth = side.frame.width }
+
     side.isHidden.toggle()
     split.adjustSubviews()
     if !side.isHidden { split.setPosition(sideWidth, ofDividerAt: 0) }

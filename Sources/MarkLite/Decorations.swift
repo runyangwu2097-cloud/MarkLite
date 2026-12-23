@@ -55,16 +55,44 @@ extension Editor {
         box.origin.x += indent - (kind == "quote" ? 12 : kind == "bullet" ? 18 : 26)
         box.size.width = 21
       }
+      if kind == "image" {
+        let center = box.midX
+        box.size.width = imageWidth
+        box.origin.x = center - imageWidth / 2
+      }
       visit(kind, full, box)
     }
   }
   override func drawBackground(in rect: NSRect) {
     super.drawBackground(in: rect)
-    guard !source, !index.fences.isEmpty else { return }
+    guard !source else { return }
     guard let lm = layoutManager, let tc = textContainer else { return }
     let origin = textContainerOrigin
     let glyphs = lm.glyphRange(
       forBoundingRect: rect.insetBy(dx: 0, dy: -16).offsetBy(dx: -origin.x, dy: -origin.y), in: tc)
+    // Anchor each visual run to its baseline. The line fragment also contains
+    // paragraph spacing, which must not become part of the highlight.
+    let chars = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+    let mono = NSFont.monospacedSystemFont(ofSize: size - 2, weight: .regular)
+    Reading.inline.withAlphaComponent(0.08).setFill()
+    textStorage?.enumerateAttribute(.inlineCode, in: chars) { value, r, _ in
+      guard value != nil else { return }
+      let run = lm.glyphRange(forCharacterRange: r, actualCharacterRange: nil)
+      lm.enumerateLineFragments(forGlyphRange: run) { line, _, _, range, _ in
+        let part = NSIntersectionRange(range, run)
+        guard part.length > 0 else { return }
+        let baseline = line.minY + lm.location(forGlyphAt: part.location).y + origin.y
+        let height = ceil(mono.ascender - mono.descender) + 2
+        lm.enumerateEnclosingRects(
+          forGlyphRange: part, withinSelectedGlyphRange: NSMakeRange(NSNotFound, 0), in: tc
+        ) { rect, _ in
+          let box = NSMakeRect(
+            rect.minX + origin.x - 1, round(baseline - mono.ascender) - 1, rect.width + 2, height)
+          NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3).fill()
+        }
+      }
+    }
+    guard !index.fences.isEmpty else { return }
     Reading.code.setFill()
     var block = NSRect.null
     func finishBlock() {

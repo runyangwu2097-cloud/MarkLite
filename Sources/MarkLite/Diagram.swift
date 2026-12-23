@@ -52,11 +52,16 @@ private final class DiagramReader: NSObject, XMLParserDelegate {
   }
 }
 extension Images {
-  static func diagram(_ data: Data) -> CGImage? {
+  static func diagram(_ data: Data, pixels: Int = 1400, targetWidth: Int? = nil) -> CGImage? {
     guard DiagramReader().accepts(data), let image = NSImage(data: data) else { return nil }
     let size = image.size
     guard size.width > 0, size.height > 0, max(size.width, size.height) <= 16384 else { return nil }
-    let scale = 1400 / max(size.width, size.height)
+    let scale: CGFloat
+    if let targetWidth {
+      scale = min(CGFloat(targetWidth) / size.width, 1904 / size.height)
+    } else {
+      scale = CGFloat(pixels) / max(size.width, size.height)
+    }
     let width = max(1, Int((size.width * scale).rounded()))
     let height = max(1, Int((size.height * scale).rounded()))
     guard
@@ -68,6 +73,8 @@ extension Images {
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }
     NSGraphicsContext.current = context
+    context.imageInterpolation = .high
+    context.shouldAntialias = true
     image.draw(in: NSMakeRect(0, 0, CGFloat(width), CGFloat(height)))
     return rep.cgImage
   }

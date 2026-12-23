@@ -1,6 +1,7 @@
 import AppKit
 
 extension NSAttributedString.Key {
+  static let inlineCode = NSAttributedString.Key("MarkLite.InlineCode")
   static let decoration = NSAttributedString.Key("MarkLite.Decoration")
 }
 
@@ -109,7 +110,7 @@ extension Editor {
     }
     if let image = Self.imageLine.firstMatch(in: value, range: local) {
       let height = images.height(
-        for: (value as NSString).substring(with: image.range(at: 2)), width: inkWidth)
+        for: (value as NSString).substring(with: image.range(at: 2)), width: imageWidth)
       if active {
         let p = NSMutableParagraphStyle()
         p.paragraphSpacing = max(0, height - size - 4)
@@ -187,7 +188,7 @@ extension Editor {
         store.addAttributes(
           [
             .font: mono, .foregroundColor: Reading.inline,
-            .backgroundColor: Reading.inline.withAlphaComponent(0.08),
+            .inlineCode: true,
           ], range: r)
         trim = 1
       case 5:

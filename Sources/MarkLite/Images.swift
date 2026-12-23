@@ -14,17 +14,19 @@ final class Images {
     }
   }
   let cache = NSCache<NSURL, NSImage>()
+  private var widths = [URL: Int]()
   private var loading = Set<URL>()
   private var ratios = [URL: CGFloat]()
   private var failed = Set<URL>()
   private var generation = 0
   init() {
-    cache.totalCostLimit = 12 * 1024 * 1024
+    cache.totalCostLimit = 36 * 1024 * 1024
     cache.countLimit = 20
   }
   func purge() {
     generation += 1
     cache.removeAllObjects()
+    widths.removeAll()
     failed.removeAll()
     loading.removeAll()
   }
@@ -41,14 +43,14 @@ final class Images {
     else { return nil }
     return target
   }
-  static func thumbnail(_ url: URL) -> CGImage? {
+  static func thumbnail(_ url: URL, pixels: Int = 1400, targetWidth: Int? = nil) -> CGImage? {
     guard let meta = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
       meta.isRegularFile == true
     else { return nil }
     if url.pathExtension.lowercased() == "svg" {
       guard let count = meta.fileSize, count <= 2_000_000, let data = try? Data(contentsOf: url)
       else { return nil }
-      return diagram(data)
+      return diagram(data, pixels: pixels, targetWidth: targetWidth)
     }
     guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
     return CGImageSourceCreateThumbnailAtIndex(
@@ -56,25 +58,32 @@ final class Images {
       [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 1400,
+        kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
       ] as CFDictionary)
   }
   func height(for path: String, width: CGFloat) -> CGFloat {
     guard let url = local(path), let ratio = ratios[url] else { return 190 }
     return min(960, max(70, ceil(width * ratio) + 8))
   }
-  func preview(_ url: URL, redraw: @escaping () -> Void) -> NSImage? {
-    if let result = cache.object(forKey: url as NSURL) { return result }
-    guard !failed.contains(url), loading.insert(url).inserted else { return nil }
+  func preview(_ url: URL, width: CGFloat = 1024, redraw: @escaping () -> Void) -> NSImage? {
+    let pixels =
+      url.pathExtension.lowercased() == "svg" ? min(2048, max(2, Int(width.rounded()) * 2)) : 2048
+    let cached = cache.object(forKey: url as NSURL)
+    if let cached, widths[url] == pixels { return cached }
+    guard !failed.contains(url), loading.insert(url).inserted else { return cached }
     let version = generation
     Self.queue.async { [weak self] in
       guard self != nil else { return }
-      let image = Self.thumbnail(url)
+      let image = Self.thumbnail(url, pixels: 2048, targetWidth: pixels)
       DispatchQueue.main.async { [weak self] in
         guard let self, version == self.generation else { return }
         self.loading.remove(url)
         if let image {
-          if self.ratios.count > 512 { self.ratios.removeAll() }
+          if self.ratios.count > 512 {
+            self.ratios.removeAll()
+            self.widths.removeAll()
+          }
+          self.widths[url] = pixels
           self.ratios[url] = CGFloat(image.height) / CGFloat(image.width)
           self.cache.setObject(
             NSImage(cgImage: image, size: .zero), forKey: url as NSURL,
@@ -86,7 +95,7 @@ final class Images {
         redraw()
       }
     }
-    return nil
+    return cached
   }
   func hasFailed(_ url: URL) -> Bool { failed.contains(url) }
   func save(_ data: Data, ext: String) throws -> String {
@@ -108,6 +117,7 @@ final class Images {
 }
 
 extension Editor {
+  var imageWidth: CGFloat { round(max(inkWidth, min(1024, bounds.width - 96))) }
   func drawImageLine(_ range: NSRange, in box: NSRect) {
     guard box.intersects(visibleRect) else { return }
     let text = content.substring(with: range)
@@ -118,10 +128,10 @@ extension Editor {
     var message = tr("Local relative images only", "仅预览文档目录内的本地图片")
     if let url = images.local(path) {
       if let image = images.preview(
-        url,
+        url, width: box.width,
         redraw: { [weak self] in
           guard let self else { return }
-          if abs(self.images.height(for: path, width: self.inkWidth) - box.height) > 1 {
+          if abs(self.images.height(for: path, width: self.imageWidth) - box.height) > 1 {
             self.repaintAll = true
             self.requestViewportPaint()
           }
@@ -132,8 +142,10 @@ extension Editor {
         let w = image.size.width * scale
         let h = image.size.height * scale
         image.draw(
-          in: NSMakeRect(box.midX - w / 2, box.midY - h / 2, w, h), from: .zero,
-          operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.low.rawValue])
+          in: NSMakeRect(round(box.midX - w / 2), round(box.midY - h / 2), round(w), round(h)),
+          from: .zero,
+          operation: .sourceOver, fraction: 1, respectFlipped: true,
+          hints: [.interpolation: NSImageInterpolation.high.rawValue])
         return
       }
       message = images.hasFailed(url) ? tr("Image unavailable", "图片无法读取") : tr("Loading…", "正在加载…")
