@@ -84,12 +84,66 @@ func checkImageColumn(_ name: String, _ offset: Int) throws {
     guard kind == "image", range.location == offset else { return }
     found = true
     let left = e.textContainerOrigin.x + tc.lineFragmentPadding
-    require(abs(box.minX - left) < 0.01 && abs(box.maxX - left - e.inkWidth) < 0.01, "image outside column")
+    require(
+      abs(box.minX - left) < 0.01 && abs(box.maxX - left - e.inkWidth) < 0.01,
+      "image outside column")
     print("column", name, box.width, e.inkWidth)
   }
   require(found, "missing image")
 }
-if let image = images.first { try checkImageColumn("image", image) }
+if let image = images.first {
+  e.setSelectedRange(NSMakeRange(image, 0))
+  try checkImageColumn("image", image)
+  var hit: NSRect?
+  e.decorations(e.visibleRect) { kind, r, box in
+    if kind == "image" && r.location == image { hit = box.intersection(e.visibleRect) }
+  }
+  guard let hit else { fail("missing image at caret") }
+  let point = e.convert(NSPoint(x: hit.midX, y: hit.midY), to: nil)
+  func clickImage(_ count: Int, _ flags: NSEvent.ModifierFlags = []) {
+    guard
+      let click = NSEvent.mouseEvent(
+        with: .leftMouseDown, location: point, modifierFlags: flags, timestamp: 0,
+        windowNumber: w.windowNumber, context: nil, eventNumber: count, clickCount: count,
+        pressure: 1)
+    else { fail("image click") }
+    e.mouseDown(with: click)
+  }
+  let origin = e.visibleRect.origin
+  let caret = e.selectedRange()
+  clickImage(1)
+  require(!(w.contentView?.subviews.last is ImagePreview))
+  clickImage(2)
+  guard let overlay = w.contentView?.subviews.last as? ImagePreview else { fail("no preview") }
+  pump(0.25)
+  try captureWindow("preview")
+  overlay.larger()
+  overlay.larger()
+  overlay.smaller()
+  overlay.fit()
+  require(overlay.zoom == 1)
+  overlay.larger()
+  overlay.larger()
+  require(overlay.zoom > 1.5)
+  try captureWindow("zoom")
+  guard
+    let esc = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+      windowNumber: w.windowNumber, context: nil, characters: "\u{1b}",
+      charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)
+  else { fail("esc") }
+  require(w.firstResponder === overlay)
+  w.sendEvent(esc)
+  pump()
+  require(
+    overlay.superview == nil && e.selectedRange() == caret && e.visibleRect.origin == origin
+      && e.string == text as String, "return to reading position")
+  clickImage(1, .option)
+  require(e.selectedRange().location == image + 2)
+  e.keyDown(with: esc)
+  try checkImageColumn("after-escape", image)
+  e.setSelectedRange(NSMakeRange(0, 0))
+}
 if !blocks.isEmpty { try snap("code", c) }
 jump(0)
 bench("scroll+bitmap", 120) { i in

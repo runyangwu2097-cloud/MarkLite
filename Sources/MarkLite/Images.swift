@@ -97,6 +97,7 @@ final class Images {
     }
     return cached
   }
+  func retry(_ url: URL) { failed.remove(url) }
   func hasFailed(_ url: URL) -> Bool { failed.contains(url) }
   func save(_ data: Data, ext: String) throws -> String {
     let dir = Self.folder
@@ -147,7 +148,8 @@ extension Editor {
           hints: [.interpolation: NSImageInterpolation.high.rawValue])
         return
       }
-      message = images.hasFailed(url) ? tr("Image unavailable", "图片无法读取") : tr("Loading…", "正在加载…")
+      message =
+        images.hasFailed(url) ? tr("Click to retry", "图片无法读取，点击重试") : tr("Loading…", "正在加载…")
     }
     ((message + "  ·  " + alt) as NSString).draw(
       in: NSMakeRect(box.minX, box.midY - 10, box.width, 24),

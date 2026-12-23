@@ -173,20 +173,41 @@ extension Editor {
       toggleHeading(heading)
       return
     }
+    var hit: (String, NSRange)?
+    decorations(visibleRect) { kind, r, b in if b.contains(point) { hit = (kind, r) } }
+    if let (kind, r) = hit, kind == "image", !event.modifierFlags.contains(.shift) {
+      guard !composing else { return }
+      let text = content.substring(with: r)
+      let match = Self.imageLine.firstMatch(in: text, range: NSMakeRange(0, r.length))
+      let url = match.flatMap { images.local((text as NSString).substring(with: $0.range(at: 2))) }
+      if event.modifierFlags.contains(.option) {
+        window?.makeFirstResponder(self)
+        previewing = false
+        setSelectedRange(NSMakeRange(r.location + 2, 0))
+        redrawFocus()
+      } else if let url {
+        if images.hasFailed(url) {
+          images.retry(url)
+          needsDisplay = true
+        }
+        if event.clickCount == 2, let host = window?.contentView {
+          _ = ImagePreview(editor: self, url: url, host: host)
+        }
+      }
+      return
+    }
     defer {
       if previewing && !composing {
         previewing = false
         redrawFocus()
       }
     }
-    var hit: (String, NSRange)?
-    decorations(visibleRect) { kind, r, b in if b.contains(point) { hit = (kind, r) } }
     if let (kind, r) = hit, !event.modifierFlags.contains(.shift) {
       if kind == "todo" || kind == "done" {
         toggleTask(at: r.location)
         return
       }
-      if ["row", "header", "image", "divider", "rule", "fence"].contains(kind) {
+      if ["row", "header", "divider", "rule", "fence"].contains(kind) {
         window?.makeFirstResponder(self)
         setSelectedRange(NSMakeRange(r.location, 0))
         return

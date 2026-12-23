@@ -174,6 +174,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     pressure.setEventHandler { [weak self] in
       for case let d as MarkDocument in self?.docs.documents ?? [] {
         d.editor.images.purge()
+        d.editor.needsDisplay = true
         if d.tabs.selectedSegment == 1, let root = d.root { d.root = Node(root.url) }
 
       }

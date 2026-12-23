@@ -54,7 +54,7 @@ extension Editor {
           func inside(_ p: Int) -> Bool { p >= r.location && p <= NSMaxRange(r) }
           return inside(current.location) != inside(previous.location)
         }
-        if !changes { return }
+        if !changes && !value.hasPrefix("![") { return }
       }
     }
     var seen = Set<Int>()
@@ -111,7 +111,7 @@ extension Editor {
     if let image = Self.imageLine.firstMatch(in: value, range: local) {
       let height = images.height(
         for: (value as NSString).substring(with: image.range(at: 2)), width: inkWidth)
-      if active {
+      if active && (selectedRange().location != line.location || selectedRange().length > 0) {
         let p = NSMutableParagraphStyle()
         p.paragraphSpacing = max(0, height - size - 4)
         store.addAttribute(.paragraphStyle, value: p, range: content.lineRange(for: line))

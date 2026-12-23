@@ -12,6 +12,7 @@ Select text and press ⌘B, ⌘I or ⌘K for bold, italics or a link. Replace th
 
 - Click a heading or emphasized phrase to reveal its syntax. Move away to hide it. Select a range to reveal several spans or press ⌘/ for all source.
 - Click a checkbox or press ⇧⌘D on a task. Return continues with an unchecked item. Click a table row to edit it. Use outer pipes, at least two cells and three or more dashes per separator cell.
+- Double-click an image to preview it. Zoom with the wheel, pinch or + and −. Drag to pan, press 0 to fit and Esc to return to your reading position. Option-click to edit the link. Click a failed image to retry.
 - Drop a local image file or paste a screenshot after saving. The Image Folder command sets a sibling subfolder for future imports (default assets). Removing links or undoing leaves files intact. Copy the folder when moving a document or using Save As. Preview requires a standalone relative image inside the document directory. Remote images stay offline.
 - ⌘T creates a tab. ⌘W closes one. Auto-save is on by default for named files after three idle seconds. Turn it off in the MarkLite menu. On conflict, save under a new name.
 - Local recovery checkpoints committed edits about every 0.8 s in ~/Library/Application Support/MarkLite/Recovery even with auto-save off. Recovered documents open as untitled copies. Review and save them separately. Uncommitted input and changes after the last checkpoint may be lost.
