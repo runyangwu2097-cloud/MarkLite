@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 ditto -x -k "$archive" "$tmp"
 app="$tmp/MarkLite.app"
 codesign --verify --strict --deep "$app"
-codesign -dv "$app" 2>&1 | grep -q '^Signature=adhoc$'
+codesign -dvv "$app" 2>&1 | grep '^Signature=adhoc$' >/dev/null
 for key in CFBundleIdentifier CFBundleVersion CFBundleShortVersionString; do
   test "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" = "$(plutil -extract "$key" raw Info.plist)"
 done

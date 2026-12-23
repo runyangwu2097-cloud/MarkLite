@@ -1,0 +1,30 @@
+# MarkLite
+
+[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Performance](docs/performance-report.md)
+
+A native, local Markdown editor for macOS 13+. Write in a centered column, jump between headings, and switch to monospaced source without changing the file. Built with Swift, AppKit and TextKit 1. No accounts, network requests or web runtime.
+
+![MarkLite showing a Chinese travel journal](docs/light.png)
+
+## Try 0.1.0
+
+Use a Mac with Swift 5.9 or newer and Command Line Tools. From the repository root run the following.
+
+```sh
+scripts/test
+scripts/build
+open -a "$PWD/.build/MarkLite.app" Examples/山海之间.md
+```
+
+Use ⌘O to open Markdown or text, ⇧⌘O for a folder, ⌘/ for source and ⇧⌘F for replacement. Save explicitly with ⌘S. UTF-8, optional BOM and BOM-marked UTF-16 round trip with original newlines. Conflicting writes to the original file are refused. Keep your own backups.
+
+Live styling keeps delimiters visible. This is a subset of Markdown. Images, interactive tasks, rendered tables, syntax coloring, autosave and crash recovery are outside this milestone. See [verification](docs/test-report.md) and [architecture](docs/architecture.md).
+
+## Development and packaging
+
+- Run `scripts/benchmark` and `scripts/screenshots` in a logged-in graphical session. Only these builds include instrumentation. Window capture requires screen recording permission.
+- `scripts/deploy` installs a development-signed copy under ~/Applications. To pin an identity set MARKLITE_ID. Increase CFBundleVersion on upgrades.
+- `scripts/package` builds a separate ad hoc signed ZIP and checksum for the host architecture. No Developer ID or notarization. Gatekeeper may block downloaded copies.
+- For authorized maintainers only, push the tested commit to main and run `scripts/release --notes .build/release-notes.md`. If post-upload verification fails, keep dist and rerun with `--verify-only` on the same commit. The script compares the tag, bytes, checksum, signature and version before deleting the two local assets.
+
+MIT licensed. No GitHub Release has been published for this preview.
