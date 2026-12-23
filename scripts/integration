@@ -8,8 +8,8 @@ mkdir -p "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
 plutil -replace CFBundleIdentifier -string com.runyangwu.MarkLite.Integration "$app/Contents/Info.plist"
 for key in CFBundleName CFBundleExecutable; do plutil -replace "$key" -string MLIntegration "$app/Contents/Info.plist"; done
-swiftc -DINTEGRATION Tests/MarkLiteTests/Check.swift $(ls Sources/MarkLite/*.swift | grep -v /main.swift) Tests/Integration/main.swift -o "$app/Contents/MacOS/MLIntegration"
+nice -n 15 swiftc -DINTEGRATION Tests/MarkLiteTests/Check.swift $(ls Sources/MarkLite/*.swift | grep -v /main.swift) Tests/Integration/main.swift -o "$app/Contents/MacOS/MLIntegration"
 codesign -f -s - "$app"
 for mode in start resume; do
-  "$app/Contents/MacOS/MLIntegration" -ApplePersistenceIgnoreState YES --measure "$mode"
+  nice -n 15 "$app/Contents/MacOS/MLIntegration" -ApplePersistenceIgnoreState YES --measure "$mode"
 done

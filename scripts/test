@@ -2,5 +2,5 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p .build
-swiftc $(ls Sources/MarkLite/*.swift | grep -v /main.swift) Tests/MarkLiteTests/*.swift Tests/main.swift -o .build/check
-.build/check
+nice -n 15 swiftc $(ls Sources/MarkLite/*.swift | grep -v /main.swift) Tests/MarkLiteTests/*.swift Tests/main.swift -o .build/check
+nice -n 15 .build/check --measure

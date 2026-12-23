@@ -33,6 +33,9 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   NSSplitViewDelegate, NSTextViewDelegate
 {
   var journal = Journal()
+  let background = DispatchQueue(label: "MarkLite.document", qos: .utility)
+  var saveTicket: UInt = 0, draftTicket: UInt = 0
+  var statsTicket: UInt = 0
   var checkpoint: DispatchWorkItem?
   var autosaveJob: DispatchWorkItem?
   var saving = false, saveFailed = false, draftFailed = false
@@ -67,12 +70,14 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   override func read(from data: Data, ofType typeName: String) throws {
     initial = try format.decode(data)
     if !windowControllers.isEmpty {
+      stopProtection()
       editor.load(initial)
       initial = ""
       update()
     }
   }
   override func data(ofType typeName: String) throws -> Data {
+    guard !editor.composing else { throw CocoaError(.userCancelled) }
     let bytes = try format.encode(windowControllers.isEmpty ? initial : editor.string)
     pendingDigest = SHA256.hash(data: bytes)
     return bytes
@@ -109,7 +114,11 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     w.animationBehavior = .none
     w.minSize = NSMakeSize(610, 420)
     w.center()
-    if !CommandLine.arguments.contains("--measure") { w.setFrameAutosaveName("Writing") }
+    if !CommandLine.arguments.contains("--measure")
+      && !CommandLine.arguments.contains("--check-editor")
+    {
+      w.setFrameAutosaveName("Writing")
+    }
     let controller = NSWindowController(window: w)
     addWindowController(controller)
     let bar = NSTitlebarAccessoryViewController()
@@ -194,7 +203,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     observer = NotificationCenter.default.addObserver(
       forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
     ) { [weak self] _ in
-      DispatchQueue.main.async { [weak self] in self?.editor.paint() }
+      self?.editor.requestViewportPaint()
     }
     update()
     w.makeFirstResponder(editor)
@@ -206,6 +215,8 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     }
   }
   override func close() {
+    protectionEnabled = false
+    statsTicket &+= 1
     stopProtection()
     editor.images.purge()
     counter?.cancel()
@@ -265,8 +276,12 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     (item as? Node)?.folder ?? false
   }
   func outlineView(_ outlineView: NSOutlineView, child i: Int, ofItem item: Any?) -> Any {
-    if tabs.selectedSegment == 1 { return rows[i] }
-    return ((item as? Node) ?? root)!.children[i]
+    if tabs.selectedSegment == 1 {
+      if rows.indices.contains(i) { return rows[i] }
+    } else if let children = ((item as? Node) ?? root)?.children, children.indices.contains(i) {
+      return children[i]
+    }
+    return NSObject()
   }
   func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any)
     -> NSView?
@@ -284,6 +299,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   }
   @objc func jump() {
     guard tree.selectedRow >= 0 else { return }
+    guard tree.selectedRow < tree.numberOfRows else { return }
     let item = tree.item(atRow: tree.selectedRow)
     if item is Row {
       let current = editor.index.outline
@@ -326,28 +342,38 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     }
   }
   func update() {
-    if rows.isEmpty || editor.content.length < 6000 { syncOutline() }
+    if editor.content.length < 6000 || statsTicket == 0 { syncOutline() }
+    statsTicket &+= 1
+    let ticket = statsTicket
     counter?.cancel()
     let task = DispatchWorkItem { [weak self] in
       guard let self else { return }
+      guard self.statsTicket == ticket, !self.editor.composing else { return }
       self.syncOutline()
       let s = self.editor.string
-      var words = 0
-      var inside = false
-      for c in s {
-        let han = c.unicodeScalars.first.map { (0x3400...0x9fff).contains($0.value) } ?? false
-        let word = !han && (c.isLetter || c.isNumber)
-        if han || (word && !inside) { words += 1 }
-        inside = word
+      self.background.async { [weak self] in
+        var words = 0
+        var inside = false
+        for c in s {
+          let han = c.unicodeScalars.first.map { (0x3400...0x9fff).contains($0.value) } ?? false
+          let word = !han && (c.isLetter || c.isNumber)
+          if han || (word && !inside) { words += 1 }
+          inside = word
+        }
+        let result = "\(words) " + tr("words", "字") + "    \(s.count) " + tr("characters", "字符")
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.statsTicket == ticket else { return }
+          self.stats = result
+          self.showStatus()
+        }
       }
-      self.stats = "\(words) " + tr("words", "字") + "    \(s.count) " + tr("characters", "字符")
-      self.showStatus()
     }
     counter = task
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: task)
     showStatus()
   }
   func textViewDidChangeSelection(_ notification: Notification) {
+    guard !editor.composing else { return }
     editor.focusChanged()
     showStatus()
   }

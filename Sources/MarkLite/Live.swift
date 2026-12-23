@@ -23,12 +23,30 @@ extension Editor {
     let current = selectedRange()
     let previous = focus
     focus = current
-    guard !source, !painting, !hasMarkedText(), dirty.length == 0, current != previous else {
+    guard !source, !painting, !composing, dirty.length == 0, current != previous else {
       return
     }
     if current.length > 6000 || previous.length > 6000 {
       refresh()
       return
+    }
+    // A caret moving inside the same inline span doesn't change the rendering.
+    if current.length == 0, previous.length == 0, previous.location <= content.length {
+      let line = content.lineRange(for: current)
+      if line.location <= previous.location && previous.location < NSMaxRange(line) {
+        if line.length >= 16386 { return }
+        let value = content.substring(with: line)
+        let changes = Self.tokens.matches(in: value, range: NSMakeRange(0, line.length)).contains {
+          match in
+          guard (4...8).contains(where: { match.range(at: $0).location != NSNotFound }) else {
+            return false
+          }
+          let r = NSMakeRange(line.location + match.range.location, match.range.length)
+          func inside(_ p: Int) -> Bool { p >= r.location && p <= NSMaxRange(r) }
+          return inside(current.location) != inside(previous.location)
+        }
+        if !changes { return }
+      }
     }
     var seen = Set<Int>()
     for r in [previous, current] where NSMaxRange(r) <= content.length {

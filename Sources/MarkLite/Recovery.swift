@@ -29,7 +29,25 @@ final class Journal {
     encoder.outputFormat = .binary
     try encoder.encode(payload).write(to: url, options: .atomic)
   }
-  func discard() { try? FileManager.default.removeItem(at: url) }
+  // Serial per document: a successful save/close must not be followed by
+  // an older in-flight snapshot resurrecting a discarded draft.
+  private let queue = DispatchQueue(label: "MarkLite.draft", qos: .utility)
+  private var pending: DispatchWorkItem?
+  func enqueue(_ text: String, name: String, completion: @escaping (Bool) -> Void) {
+    pending?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      let success = (try? self.write(text, name: name)) != nil
+      DispatchQueue.main.async { completion(success) }
+    }
+    pending = work
+    queue.async(execute: work)
+  }
+  func discard() {
+    pending?.cancel()
+    pending = nil
+    queue.sync { try? FileManager.default.removeItem(at: url) }
+  }
   static func read(_ url: URL) throws -> Draft {
     try PropertyListDecoder().decode(Draft.self, from: Data(contentsOf: url))
   }
@@ -38,13 +56,13 @@ final class Journal {
 extension MarkDocument {
   static var automatic: Bool { !UserDefaults.standard.bool(forKey: "ManualSave") }
   func scheduleProtection() {
-    guard protectionEnabled, !editor.hasMarkedText() else { return }
+    guard protectionEnabled, !editor.composing else { return }
     // Throttle checkpoints separately from the idle save so long typing sessions are covered.
     if checkpoint == nil {
       let item = DispatchWorkItem { [weak self] in
         guard let self else { return }
         self.checkpoint = nil
-        guard !self.editor.hasMarkedText() else {
+        guard !self.editor.composing else {
           self.scheduleAfterComposition()
           return
         }
@@ -53,8 +71,12 @@ extension MarkDocument {
       checkpoint = item
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
     }
+    scheduleIdleSave()
+  }
+  private func scheduleIdleSave() {
     autosaveJob?.cancel()
-    guard Self.automatic, fileURL != nil else { return }
+    saveTicket &+= 1
+    guard protectionEnabled, Self.automatic, fileURL != nil else { return }
     let job = DispatchWorkItem { [weak self] in self?.saveIfIdle() }
     autosaveJob = job
     DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: job)
@@ -63,48 +85,77 @@ extension MarkDocument {
     let job = DispatchWorkItem { [weak self] in
       guard let self else { return }
       self.checkpoint = nil
-      if self.editor.hasMarkedText() { self.scheduleAfterComposition() } else { self.writeDraft() }
+      if self.editor.composing { self.scheduleAfterComposition() } else { self.writeDraft() }
     }
     checkpoint = job
     DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: job)
   }
   func writeDraft() {
+    guard protectionEnabled, !editor.composing else { return }
+    draftTicket &+= 1
+    let ticket = draftTicket
     if fileURL == nil && editor.content.length == 0 {
       journal.discard()
       return
     }
-    do {
-      try journal.write(editor.string, name: displayName)
-      draftFailed = false
-    } catch { draftFailed = true }
-    showStatus()
-  }
-  func saveIfIdle() {
-    guard Self.automatic, !editor.hasMarkedText(), let url = fileURL,
-      let type = fileType,
-      !saving, editor.window?.attachedSheet == nil
-    else { return }
-    // Undo grouping can defer the edited flag beyond the idle deadline.
-    if !isDocumentEdited, let bytes = try? format.encode(editor.string),
-      SHA256.hash(data: bytes) == format.fingerprint
-    {
-      journal.discard()
-      return
-    }
-    do { try format.check(url) } catch {
-      saveFailed = true
-      showStatus()
-      return
-    }
-    saving = true
-    save(to: url, ofType: type, for: .saveOperation) { [weak self] error in
-      guard let self else { return }
-      self.saving = false
-      self.saveFailed = error != nil
+    journal.enqueue(editor.string, name: displayName) { [weak self] ok in
+      guard let self, self.draftTicket == ticket else { return }
+      self.draftFailed = !ok
       self.showStatus()
     }
   }
+  func saveIfIdle() {
+    guard protectionEnabled, Self.automatic, let url = fileURL, let type = fileType else { return }
+    guard !editor.composing, !saving, editor.window?.attachedSheet == nil else {
+      scheduleIdleSave()
+      return
+    }
+    let version = editor.revision
+    let ticket = saveTicket
+    let snapshot = editor.string
+    let baseline = format
+    // AppKit may not have closed its undo group yet. Compare actual bytes,
+    // including BOM, instead of relying on isDocumentEdited.
+    background.async { [weak self] in
+      let unchanged =
+        (try? baseline.encode(snapshot)).map { SHA256.hash(data: $0) == baseline.fingerprint }
+        ?? false
+      let conflict = !unchanged && (try? baseline.check(url)) == nil
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.protectionEnabled, self.saveTicket == ticket, self.fileURL == url,
+          Self.automatic
+        else { return }
+        guard self.editor.revision == version, !self.editor.composing, !self.saving,
+          self.editor.window?.attachedSheet == nil
+        else {
+          self.scheduleIdleSave()
+          return
+        }
+        if unchanged {
+          self.stopProtection()
+          self.saveFailed = false
+          self.showStatus()
+          return
+        }
+        guard !conflict else {
+          self.saveFailed = true
+          self.showStatus()
+          return
+        }
+        // The final coordinated NSDocument write repeats the conflict check.
+        self.saving = true
+        self.save(to: url, ofType: type, for: .saveOperation) { [weak self] error in
+          guard let self else { return }
+          self.saving = false
+          self.saveFailed = error != nil
+          self.showStatus()
+        }
+      }
+    }
+  }
   func stopProtection() {
+    saveTicket &+= 1
+    draftTicket &+= 1
     checkpoint?.cancel()
     checkpoint = nil
     autosaveJob?.cancel()
@@ -130,7 +181,9 @@ extension App {
         d.displayName = tr("Recovered – ", "已恢复 – ") + draft.name
         d.makeWindowControllers()
         d.updateChangeCount(.changeDone)
-        d.showWindows()
+        #if !INTEGRATION
+          d.showWindows()
+        #endif
         d.writeDraft()
       } catch { NSApp.presentError(error) }
     }

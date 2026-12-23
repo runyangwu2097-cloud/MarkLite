@@ -9,6 +9,20 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   var newline = "\n"
   var content: NSString { textStorage!.mutableString }
   var dirty = NSRange()
+  private var inputDepth = 0
+  private var pendingChange = false
+  var composing: Bool { inputDepth > 0 || hasMarkedText() }
+  private(set) var revision: UInt = 0
+  private var scrollPaintPending = false
+  func requestViewportPaint() {
+    guard !scrollPaintPending else { return }
+    scrollPaintPending = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.scrollPaintPending = false
+      self.paint()
+    }
+  }
   var repaintAll = true
   var lastViewport = NSRange()
   var plain: [NSAttributedString.Key: Any] {
@@ -43,9 +57,15 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     textContainerInset = NSSize(width: 32, height: 34)
     newline = value.first(where: { $0.isNewline }).map(String.init) ?? "\n"
     textStorage?.delegate = nil
+    revision &+= 1
+    dirty = NSRange()
+    pendingChange = false
     string = value
     index = Index()
     index.update(content, range: NSMakeRange(0, content.length), delta: content.length)
+    // Resolve lazy font fallback once. Otherwise a new edit near the start can
+    // extend the pending attributes range back across the whole visible layout.
+    textStorage?.ensureAttributesAreFixed(in: NSMakeRange(0, content.length))
     textStorage?.delegate = self
     typingAttributes = plain
     // Start between title and body when the document opens with a standalone ATX title.
@@ -68,17 +88,19 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     changeInLength delta: Int
   ) {
     guard mask.contains(.editedCharacters) else { return }
+    revision &+= 1
     let start = max(0, range.location - 1)
     let end = min(content.length, NSMaxRange(range) + 1)
     var lines = content.lineRange(for: NSMakeRange(start, end - start))
     let old = index.fences.count
     index.update(content, range: lines, delta: delta)
-    repaintAll = repaintAll || old != index.fences.count || dirty.length > 0
+    if dirty.length > 0 && dirty.location != lines.location { repaintAll = true }
+    repaintAll = repaintAll || old != index.fences.count
     // A pipe-row edit can change both the header above and the data rows below it.
     if content.range(of: "|", options: [], range: lines).location != NSNotFound {
       var lower = lines.location
       var upper = NSMaxRange(lines)
-      while lower > 0 {
+      while lower > 0 && upper - lower < 6001 {
         let prev = content.lineRange(for: NSMakeRange(lower - 1, 0))
         if prev.location >= lower
           || content.range(of: "|", options: [], range: prev).location == NSNotFound
@@ -87,7 +109,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
         }
         lower = prev.location
       }
-      while upper < content.length {
+      while upper < content.length && upper - lower < 6001 {
         let next = content.lineRange(for: NSMakeRange(upper, 0))
         if next.length == 0
           || content.range(of: "|", options: [], range: next).location == NSNotFound
@@ -101,15 +123,28 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     }
     dirty = lines
   }
+  // AppKit can unmark and replace text within one insertText call. Do not
+  // expose the intermediate pinyin or restyle the candidate range.
+  override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+    inputDepth += 1
+    super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+    inputDepth -= 1
+    finishInput()
+  }
   override func didChangeText() {
     super.didChangeText()
-    guard !hasMarkedText() else { return }
-    focus = selectedRange()
-    paint()
-    changed?()
+    pendingChange = true
+    finishInput()
   }
   override func unmarkText() {
+    inputDepth += 1
     super.unmarkText()
+    inputDepth -= 1
+    finishInput()
+  }
+  private func finishInput() {
+    guard !composing, pendingChange else { return }
+    pendingChange = false
     focus = selectedRange()
     paint()
     changed?()
@@ -119,7 +154,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     paint()
   }
   func toggle() {
-    guard !hasMarkedText() else { return }
+    guard !composing else { return }
     let origin = visibleRect.origin
     source.toggle()
     refresh()
@@ -128,7 +163,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   var focus = NSRange()
   var painting = false
   func paint() {
-    guard !painting, !hasMarkedText(), let store = textStorage else { return }
+    guard !painting, !composing, let store = textStorage else { return }
     painting = true
     defer { painting = false }
     var visible = NSMakeRange(0, store.length)
@@ -173,7 +208,9 @@ final class Editor: NSTextView, NSTextStorageDelegate {
       #"(^ {0,3}#{1,6}[ \t]+)|(^\s*>+)|(^\s*(?:[-+*]|\d+[.)])\s+)|(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*]+\*|(?<!\w)_[^_]+_(?!\w))|(~~[^~]+~~)|(\[[^\]]+\]\([^)]+\))|(^---+$)"#
   )
   func replace(_ r: NSRange, _ value: String, select: NSRange? = nil) {
-    guard !hasMarkedText(), shouldChangeText(in: r, replacementString: value) else { return }
+    guard !composing, r.location <= content.length, r.length <= content.length - r.location,
+      shouldChangeText(in: r, replacementString: value)
+    else { return }
     replaceCharacters(in: r, with: value)
     setSelectedRange(select ?? NSMakeRange(r.location + value.utf16.count, 0))
     didChangeText()
@@ -202,7 +239,10 @@ final class Editor: NSTextView, NSTextStorageDelegate {
       wrap(s, close)
       return
     }
+    inputDepth += 1
     super.insertText(string, replacementRange: replacementRange)
+    inputDepth -= 1
+    finishInput()
   }
   override func insertNewline(_ sender: Any?) {
     if hasMarkedText() {

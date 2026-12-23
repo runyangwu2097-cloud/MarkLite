@@ -8,12 +8,12 @@ index.update(sample, range: NSMakeRange(0, sample.length), delta: sample.length)
 require(index.outline.map { $0.title } == ["中文", "End"])
 print("PASS files, conflict, encoding, outline")
 let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
 let doc = MarkDocument()
 let raw = "标题\r\n\r\n**中文**  \r\n"
 try doc.read(from: Data(raw.utf8), ofType: "Markdown")
 doc.makeWindowControllers()
 doc.editor.window?.alphaValue = 0
-doc.showWindows()
 let e = doc.editor
 require(e.string == raw)
 let sel = NSMakeRange(8, 2)
@@ -102,7 +102,6 @@ live.initial =
 let original = live.initial
 live.makeWindowControllers()
 live.editor.window?.alphaValue = 0
-live.showWindows()
 let v = live.editor
 func hidden(_ i: Int) -> Bool {
   (v.textStorage!.attribute(.foregroundColor, at: i, effectiveRange: nil) as? NSColor)
@@ -168,3 +167,19 @@ require(draft.text == original && draft.name == "草稿")
 journal.discard()
 require(!FileManager.default.fileExists(atPath: journal.url.path))
 print("PASS private clipboard, local asset, thumbnail, cache release and draft round trip")
+let ime = Editor(frame: NSMakeRect(0, 0, 640, 400))
+ime.load("原文")
+var changes = [String]()
+ime.changed = { changes.append(ime.string) }
+for word in ["n", "ni", "nih", "nihao"] {
+  ime.setMarkedText(
+    word, selectedRange: NSMakeRange(word.count, 0), replacementRange: NSMakeRange(NSNotFound, 0))
+  require(changes.isEmpty)
+}
+ime.insertText("你好", replacementRange: NSMakeRange(NSNotFound, 0))
+require(changes == ["你好原文"], "IME commits once")
+ime.setMarkedText(
+  "A", selectedRange: NSMakeRange(1, 0), replacementRange: NSMakeRange(NSNotFound, 0))
+ime.unmarkText()
+require(changes.last == ime.string && changes.count == 2, "unmark commits once")
+print("PASS no intermediate pinyin callbacks and exactly one committed change")
