@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+scripts/build -Xswiftc -DMEASURE
+python3 - <<'PY'
+import subprocess,time
+for n in [0,10000,100000,-1]:
+    start=time.monotonic()
+    p=subprocess.Popen(['.build/Measure.app/Contents/MacOS/MarkLite','-ApplePersistenceIgnoreState','YES','--measure',str(n)],stdout=subprocess.PIPE,text=True)
+    for i,line in enumerate(p.stdout):
+        if not i and n>=0:print("launch ms",(time.monotonic()-start)*1000)
+        print(line.strip(),flush=True)
+    assert p.wait()==0
+PY

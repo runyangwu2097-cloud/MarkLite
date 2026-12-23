@@ -1,12 +1,21 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-swift build -c release
+swift build -c release "$@"
 app=.build/MarkLite.app
+if [[ "$*" == *-DMEASURE* ]]; then app=.build/Measure.app; fi
 rm -rf "$app"
 mkdir -p "$app/Contents/"{MacOS,Resources}
 cp Info.plist "$app/Contents/"
+if [[ "$app" == .build/Measure.app ]]; then
+  plutil -replace CFBundleIdentifier -string com.runyangwu.MarkLite.Performance "$app/Contents/Info.plist"
+  plutil -remove CFBundleDocumentTypes "$app/Contents/Info.plist"
+fi
 cp .build/release/MarkLite "$app/Contents/MacOS/"
 cp LICENSE "$app/Contents/Resources/"
+mkdir -p .build/App.iconset
+swift scripts/icon.swift .build/App.iconset
+iconutil -c icns .build/App.iconset -o "$app/Contents/Resources/MarkLite.icns"
+xattr -cr "$app"
 codesign -f --timestamp=none -s "${SIGN_ID:--}" "$app"
 codesign --verify --strict --deep "$app"

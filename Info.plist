@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
+<key>CFBundleIconFile</key><string>MarkLite.icns</string>
 <key>CFBundleName</key><string>MarkLite</string>
 <key>CFBundleExecutable</key><string>MarkLite</string>
 <key>CFBundleIdentifier</key><string>com.runyangwu.MarkLite</string>

@@ -1,0 +1,5 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+scripts/build -Xswiftc -DMEASURE
+MARKLITE_SAMPLE="$PWD/Examples/山海之间.md" .build/Measure.app/Contents/MacOS/MarkLite -ApplePersistenceIgnoreState YES --measure

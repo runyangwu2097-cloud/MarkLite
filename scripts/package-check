@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+archive=$1
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+ditto -x -k "$archive" "$tmp"
+app="$tmp/MarkLite.app"
+codesign --verify --strict --deep "$app"
+codesign -dv "$app" 2>&1 | grep -q '^Signature=adhoc$'
+for key in CFBundleIdentifier CFBundleVersion CFBundleShortVersionString; do
+  test "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" = "$(plutil -extract "$key" raw Info.plist)"
+done

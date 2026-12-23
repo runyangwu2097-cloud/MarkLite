@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repo=runyangwu2097-cloud/MarkLite
+v=$(plutil -extract CFBundleShortVersionString raw Info.plist)
+name=MarkLite-$v-$(uname -m).zip
+tag=v$v
+test -z "$(git status --porcelain)"
+test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+if [[ ${1:-} != --verify-only ]]; then
+  test "$1" = --notes && test -s "$2" || exit 1
+  scripts/test
+  scripts/package
+  gh release create "$tag" --repo "$repo" --target "$(git rev-parse HEAD)" --notes-file "$2" "dist/$name" "dist/$name.sha256"
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+test "$(git rev-parse HEAD)" = "$(git ls-remote origin "refs/tags/$tag" | cut -f1)"
+gh release download "$tag" --repo "$repo" --dir "$tmp" --pattern "$name*"
+for f in "$name" "$name.sha256"; do cmp "dist/$f" "$tmp/$f"; done
+(cd "$tmp" && shasum -a 256 -c "$name.sha256")
+scripts/package-check "$tmp/$name"
+rm "dist/$name" "dist/$name.sha256"

@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+identity=${MARKLITE_ID:-$(security find-identity -v -p codesigning | awk '/"Apple Development:/{print $2;exit}')}
+test -n "$identity"
+app="$HOME/Applications/MarkLite.app"
+if [[ -e "$app" ]]; then
+  test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$(plutil -extract CFBundleIdentifier raw Info.plist)"
+  test "$(plutil -extract CFBundleVersion raw Info.plist)" -gt "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")"
+  if pgrep -x MarkLite >/dev/null; then echo 'Quit MarkLite before upgrading'; exit 1; fi
+fi
+SIGN_ID="$identity" scripts/build
+mkdir -p "$HOME/Applications"
+tmp=$(mktemp -d "$HOME/Applications/.MarkLite.XXXXXX")
+ditto .build/MarkLite.app "$tmp/MarkLite.app"
+codesign --verify --strict --deep "$tmp/MarkLite.app"
+if [[ -e "$app" ]]; then mv "$app" "$tmp/previous.app"; fi
+if ! mv "$tmp/MarkLite.app" "$app"; then
+  if [[ -e "$tmp/previous.app" ]]; then mv "$tmp/previous.app" "$app"; fi
+  exit 1
+fi
+codesign --verify --strict --deep "$app"
+rm -rf "$tmp"

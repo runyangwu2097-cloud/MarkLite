@@ -1,3 +1,5 @@
 // swift-tools-version: 5.9
 import PackageDescription
-let package = Package(name:"MarkLite",platforms:[.macOS(.v13)],targets:[.executableTarget(name:"MarkLite")])
+
+let package = Package(
+  name: "MarkLite", platforms: [.macOS(.v13)], targets: [.executableTarget(name: "MarkLite")])
