@@ -32,6 +32,14 @@ final class Row: NSObject {
 final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDelegate,
   NSSplitViewDelegate, NSTextViewDelegate
 {
+  let external = ExternalChanges()
+  @objc func refreshFromDisk(_ sender: Any?) {
+    guard fileURL != nil else {
+      external.notice(tr("Save the document first", "请先保存文档"))
+      return
+    }
+    external.schedule(manual: true)
+  }
   var journal = Journal()
   let background = DispatchQueue(label: "MarkLite.document", qos: .utility)
   var saveTicket: UInt = 0, draftTicket: UInt = 0
@@ -45,6 +53,9 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     didSet {
       editor.images.base = fileURL?.deletingLastPathComponent()
       editor.needsDisplay = true
+      DispatchQueue.main.async { [weak self] in
+        if let self, self.protectionEnabled { self.external.start(self) }
+      }
     }
   }
   var initial = ""
@@ -133,7 +144,13 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       target: self, action: #selector(toggleSide))
     button.isBordered = false
     button.toolTip = tr("Toggle sidebar", "显示或隐藏侧栏")
-    let stack = NSStackView(views: [button, mode])
+    let label = tr("Refresh document and images (⌘R)", "刷新文档和图片（⌘R）")
+    let refresh = NSButton(
+      image: NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: label)!,
+      target: self, action: #selector(refreshFromDisk(_:)))
+    refresh.isBordered = false
+    refresh.toolTip = label
+    let stack = NSStackView(views: [button, refresh, mode])
     stack.spacing = 18
     stack.edgeInsets = NSEdgeInsets(top: 1, left: 6, bottom: 1, right: 14)
     stack.frame.size = stack.fittingSize
@@ -194,6 +211,8 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     split.setPosition(sideWidth, ofDividerAt: 0)
     tabs.frame = NSMakeRect(12, side.bounds.height - 48, side.bounds.width - 24, 28)
     list.frame = NSMakeRect(0, 0, side.bounds.width, side.bounds.height - 64)
+    editor.images.observed = { [weak self] url in self?.external.track(url) }
+    external.start(self)
     editor.load(initial)
     initial = ""
     editor.delegate = self
@@ -218,6 +237,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     }
   }
   override func close() {
+    external.stop()
     protectionEnabled = false
     statsTicket &+= 1
     stopProtection()
@@ -414,6 +434,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       self.syncOutline()
       let s = self.editor.string
       self.background.async { [weak self] in
+        let images = ExternalChanges.references(in: s)
         var words = 0
         var inside = false
         for c in s {
@@ -425,6 +446,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
         let result = "\(words) " + tr("words", "字") + "    \(s.count) " + tr("characters", "字符")
         DispatchQueue.main.async { [weak self] in
           guard let self, self.statsTicket == ticket else { return }
+          self.external.syncReferences(images)
           self.stats = result
           self.showStatus()
         }

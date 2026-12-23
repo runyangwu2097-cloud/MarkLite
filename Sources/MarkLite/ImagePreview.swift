@@ -4,7 +4,8 @@ import AppKit
 final class ImagePreview: NSView {
   private weak var editor: Editor?
   private weak var previous: NSResponder?
-  private let origin: NSPoint
+  private let url: URL
+  private var request = 0
   private var picture: NSImage?
   private var failed = false
   private(set) var zoom: CGFloat = 1
@@ -15,7 +16,7 @@ final class ImagePreview: NSView {
   init(editor: Editor, url: URL, host: NSView) {
     self.editor = editor
     previous = host.window?.firstResponder
-    origin = editor.visibleRect.origin
+    self.url = url
     picture = editor.images.cache.object(forKey: url as NSURL)
     super.init(frame: host.bounds)
     appearance = NSAppearance(named: .darkAqua)
@@ -45,11 +46,17 @@ final class ImagePreview: NSView {
     addSubview(controls)
     host.addSubview(self)
     host.window?.makeFirstResponder(self)
+    reloadImage()
+  }
+  func reloadImage() {
+    request += 1
+    let token = request
+    let url = self.url
     Images.queue.async { [weak self] in
       guard self != nil else { return }
       let high = Images.thumbnail(url, pixels: 3584)
       DispatchQueue.main.async { [weak self] in
-        guard let self else { return }
+        guard let self, self.request == token else { return }
         if let high { self.picture = NSImage(cgImage: high, size: .zero) }
         self.failed = self.picture == nil
         self.needsDisplay = true
@@ -95,7 +102,6 @@ final class ImagePreview: NSView {
     let w = window
     removeFromSuperview()
     w?.makeFirstResponder(previous ?? editor)
-    editor?.scroll(origin)
   }
   override func cancelOperation(_ sender: Any?) { closePreview() }
   override func keyDown(with event: NSEvent) {

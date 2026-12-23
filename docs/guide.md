@@ -1,4 +1,7 @@
 # Writing in MarkLite
+
+MarkLite watches open local documents and linked local images. A brief notice confirms updates. Click the refresh button in the title bar or press ⌘R to check now. Refresh tries to preserve the selection, reading position and folded headings. If both copies have changed, automatic reload pauses. Refresh to keep editing or save your changes separately.
+
 Open a local .md, .markdown or .txt with ⌘O. From Finder use Open With → MarkLite. Start a blank document with ⌘N. Save with ⌘S, save a separate copy with ⇧⌘S, close with ⌘W. If another program modifies the file, save to a different name and compare the copies. Save a new document before inserting images.
 
 Open a folder with ⇧⌘O. Click Files to browse, or Outline to jump to a heading. Drag the divider or press ⌃⌘S to hide the sidebar. Use ⌘/ for source, ⌘+ and ⌘− for size. The MarkLite menu sets the interface language after restarting.

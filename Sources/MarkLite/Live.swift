@@ -71,7 +71,8 @@ extension Editor {
       #"(//.*|# .*|"(?:\\.|[^"\\])*"|'[^']*')|\b(let|var|func|if|else|in|for|while|guard|return|import|def|class|struct|enum|public|private|const|function|async|await|true|false|nil|null|print|throw|try|switch|case|break)\b|\b\d+(?:\.\d+)?\b"#
   )
   static let task = try! NSRegularExpression(pattern: #"^(\s*)[-*+]\s+\[([ xX])\]\s+"#)
-  static let imageLine = try! NSRegularExpression(pattern: #"^\s*!\[([^\]]*)\]\((.+)\)\s*$"#)
+  nonisolated static let imageLine = try! NSRegularExpression(
+    pattern: #"^\s*!\[([^\]]*)\]\((.+)\)\s*$"#)
   func decorate(_ kind: String, _ range: NSRange, height: CGFloat = 0, indent: CGFloat = 0) {
     conceal(range)
     let p = NSMutableParagraphStyle()

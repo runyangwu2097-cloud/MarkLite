@@ -5,6 +5,7 @@ final class Images {
   static let queue = DispatchQueue(label: "MarkLite.thumbnails", qos: .userInitiated)
   static let supported = ["png", "jpg", "jpeg", "heic", "gif", "tif", "tiff", "webp", "bmp"]
   static var folder: String { UserDefaults.standard.string(forKey: "AssetFolder") ?? "assets" }
+  var observed: ((URL) -> Void)?
   var base: URL? {
     didSet {
       if base != oldValue {
@@ -127,6 +128,7 @@ extension Editor {
     let alt = (text as NSString).substring(with: match.range(at: 1))
     var message = tr("Local relative images only", "仅预览文档目录内的本地图片")
     if let url = images.local(path) {
+      images.observed?(url)
       if let image = images.preview(
         url, width: box.width,
         redraw: { [weak self] in

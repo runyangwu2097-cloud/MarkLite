@@ -33,6 +33,7 @@ func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(s
     print("PASS process restart restored untitled text, protected original, removed closed draft")
     exit(0)
   }
+  try await externalChecks()
   try Data(source.utf8).write(to: file, options: .withoutOverwriting)
   let (raw, _) = try await controller.openDocument(withContentsOf: file, display: false)
   guard let d = raw as? MarkDocument else { fail("open failed") }
@@ -108,3 +109,67 @@ Task { @MainActor in
   }
 }
 app.run()
+
+@MainActor func externalChecks() async throws {
+  let u = root.appendingPathComponent("watch.md")
+  let pic = root.appendingPathComponent("map.svg")
+  let body =
+    "# Guide\n\n## Fold\nfirst\n## Read\n" + (1...200).map { "第\($0)行 👏 hello\n" }.joined()
+    + "![图](map.svg)\n"
+  try Data(body.utf8).write(to: u)
+  let svg =
+    #"<svg xmlns="http://www.w3.org/2000/svg" width="300" height="160"><rect width="200" height="100" fill="red"/></svg>"#
+  try Data(svg.utf8).write(to: pic)
+  let (raw, _) = try await NSDocumentController.shared.openDocument(
+    withContentsOf: u, display: false)
+  let d = raw as! MarkDocument
+  if d.windowControllers.isEmpty { d.makeWindowControllers() }
+  let e = d.editor
+  await wait(0.5)
+  e.toggleHeading(e.index.outline[1])
+  let cursor = e.content.range(of: "第88行")
+  e.setSelectedRange(cursor)
+  e.scrollRangeToVisible(cursor)
+  await wait(0.15)
+  func relative() -> CGFloat {
+    let lm = e.layoutManager!
+    return lm.lineFragmentRect(
+      forGlyphAt: lm.glyphIndexForCharacter(at: e.content.range(of: "第88行").location),
+      effectiveRange: nil
+    ).minY - e.visibleRect.minY
+  }
+  let gap = relative()
+  let next = String(repeating: "新增行\n", count: 10) + body
+  try Data(next.utf8).write(to: u, options: .atomic)
+  await wait(1)
+  print("external", d.external.lastNotice, e.selectedRange(), e.folded, relative(), gap)
+  fflush(stdout)
+  require(e.string == next && !d.isDocumentEdited && !e.window!.isVisible)
+  require(
+    e.selectedRange() == e.content.range(of: "第88行") && e.folded.contains(e.index.outline[1].offset)
+  )
+  require(abs(relative() - gap) < 3, "position")
+  try Data((next + "end").utf8).write(to: u)
+  await wait(0.8)
+  require(e.string == next + "end", "in place")
+  _ = e.images.preview(pic) {}
+  await wait(0.25)
+  require(e.images.cache.object(forKey: pic as NSURL) != nil)
+  try Data(svg.replacingOccurrences(of: "red", with: "blue").utf8).write(to: pic, options: .atomic)
+  await wait(0.8)
+  require(e.images.cache.object(forKey: pic as NSURL) == nil, "stale thumbnail")
+  require(d.external.lastNotice == tr("Images updated", "外部图片已更新"), "images")
+  d.refreshFromDisk(nil)
+  await wait(0.4)
+  require(d.external.lastNotice == tr("Up to date", "已刷新，文档为最新版本"))
+  try FileManager.default.removeItem(at: u)
+  await wait(0.55)
+  require(e.string == next + "end")
+  try Data(body.utf8).write(to: u, options: .atomic)
+  await wait(0.9)
+  require(e.string == body && !d.isDocumentEdited)
+  d.close()
+  print(
+    "PASS external atomic save, in-place write, images, manual refresh, deletion, recreation, folds, caret and viewport"
+  )
+}

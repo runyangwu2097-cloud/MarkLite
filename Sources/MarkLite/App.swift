@@ -49,6 +49,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let recent = NSMenu(title: tr("Open Recent", "最近打开"))
     recent.delegate = self
     m.addItem(withTitle: recent.title, action: nil, keyEquivalent: "").submenu = recent
+    add(tr("Refresh from Disk", "从磁盘刷新"), "r", "command", .command, 19)
     add(tr("Close", "关闭"), "w", "performClose")
     add(tr("Save", "保存"), "s", "saveDocument")
     add(tr("Save As…", "另存为…"), "s", "saveDocumentAs", [.command, .shift])
@@ -162,6 +163,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     case 8: e.wrap("*", "*")
     case 9: e.wrap("[", "](url)")
     case 10: d.folder()
+    case 19: d.refreshFromDisk(nil)
     case 11: d.switchMode()
     case 12: d.toggleSide()
     case 16: e.toggleTask(at: e.selectedRange().location)
