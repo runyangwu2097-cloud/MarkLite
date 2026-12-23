@@ -71,11 +71,13 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   override func didChangeText() {
     super.didChangeText()
     guard !hasMarkedText() else { return }
+    focus = selectedRange()
     paint()
     changed?()
   }
   override func unmarkText() {
     super.unmarkText()
+    focus = selectedRange()
     paint()
     changed?()
   }
@@ -90,7 +92,8 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     refresh()
     scroll(origin)
   }
-  private var painting = false
+  var focus = NSRange()
+  var painting = false
   func paint() {
     guard !painting, !hasMarkedText(), let store = textStorage else { return }
     painting = true
@@ -130,53 +133,13 @@ final class Editor: NSTextView, NSTextStorageDelegate {
       }
     }
     store.endEditing()
+    needsDisplay = true
     typingAttributes = normal
   }
   static let tokens = try! NSRegularExpression(
     pattern:
       #"(^ {0,3}#{1,6}[ \t]+)|(^\s*>+)|(^\s*(?:[-+*]|\d+[.)])\s+)|(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*]+\*|(?<!\w)_[^_]+_(?!\w))|(~~[^~]+~~)|(\[[^\]]+\]\([^)]+\))|(^---+$)"#
   )
-  func style(_ line: NSRange, _ store: NSTextStorage) {
-    let accent = NSColor.systemTeal
-    let mono = NSFont.monospacedSystemFont(ofSize: size - 2, weight: .regular)
-    if index.code(line.location) {
-      store.addAttributes(
-        [.font: mono, .foregroundColor: accent, .backgroundColor: NSColor.quaternaryLabelColor],
-        range: line)
-      return
-    }
-    let value = content.substring(with: line)
-    var base = size
-    for match in Self.tokens.matches(in: value, range: NSMakeRange(0, line.length)) {
-      let r = NSMakeRange(line.location + match.range.location, match.range.length)
-      switch (1..<match.numberOfRanges).first(where: { match.range(at: $0).location != NSNotFound })
-      {
-      case 1:
-        let level = content.substring(with: r).filter { $0 == "#" }.count
-        base += CGFloat([15, 9, 5, 3, 2, 1][level - 1])
-        store.addAttribute(
-          .font, value: NSFont.systemFont(ofSize: base, weight: .bold), range: line)
-      case 2: store.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: line)
-      case 3, 9: break
-      case 4:
-        store.addAttributes(
-          [.font: mono, .backgroundColor: NSColor.quaternaryLabelColor], range: r)
-      case 5:
-        store.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: base), range: r)
-        continue
-      case 6:
-        let font = NSFontManager.shared.convert(
-          .systemFont(ofSize: base), toHaveTrait: .italicFontMask)
-        store.addAttributes([.font: font, .obliqueness: 0.1], range: r)
-        continue
-      case 7:
-        store.addAttribute(.strikethroughStyle, value: 1, range: r)
-        continue
-      default: break
-      }
-      store.addAttribute(.foregroundColor, value: accent, range: r)
-    }
-  }
   func replace(_ r: NSRange, _ value: String, select: NSRange? = nil) {
     guard !hasMarkedText(), shouldChangeText(in: r, replacementString: value) else { return }
     replaceCharacters(in: r, with: value)
@@ -223,6 +186,13 @@ final class Editor: NSTextView, NSTextStorageDelegate {
         of: #"^[ \t]*(?:[-+*>]|[0-9]{1,8}\.)[ \t]+"#, options: .regularExpression)
     {
       prefix = String(before[match])
+      if let task = Self.task.firstMatch(in: before, range: NSMakeRange(0, before.utf16.count)) {
+        prefix = prefix + "[ ] "
+        if task.range.length == before.utf16.count {
+          replace(NSMakeRange(start, r.location - start), "")
+          return
+        }
+      }
       if prefix == before {
         replace(NSMakeRange(start, r.location - start), "")
         return

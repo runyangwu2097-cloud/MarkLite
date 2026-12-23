@@ -23,6 +23,7 @@
       doc.makeWindowControllers()
       doc.showWindows()
       let w = doc.editor.window!
+      doc.editor.setSelectedRange(NSMakeRange(7, 0))
       for (name, appearance, width, height) in [
         ("light", NSAppearance.Name.aqua, 1060, 730), ("dark", .darkAqua, 780, 560),
         ("source", .aqua, 650, 470),

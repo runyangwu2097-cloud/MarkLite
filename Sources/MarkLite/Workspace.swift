@@ -317,7 +317,10 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: task)
     showStatus()
   }
-  func textViewDidChangeSelection(_ notification: Notification) { showStatus() }
+  func textViewDidChangeSelection(_ notification: Notification) {
+    editor.focusChanged()
+    showStatus()
+  }
   override func updateChangeCount(_ change: NSDocument.ChangeType) {
     super.updateChangeCount(change)
     showStatus()

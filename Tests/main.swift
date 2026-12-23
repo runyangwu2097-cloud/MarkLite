@@ -95,3 +95,38 @@ e.performTextFinderAction(finder)
 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
 precondition(doc.scroll.isFindBarVisible)
 print("PASS replace bar")
+let live = MarkDocument()
+live.initial =
+  "# 标题\n\n**粗体** 和 *斜体*\n- [ ] 任务\n| 列 | 时间 |\n| --- | --- |\n| 早 | 9 |\n```swift\nlet x = 1\n```"
+let original = live.initial
+live.makeWindowControllers()
+live.showWindows()
+let v = live.editor
+func hidden(_ i: Int) -> Bool {
+  (v.textStorage!.attribute(.foregroundColor, at: i, effectiveRange: nil) as? NSColor)
+    == NSColor.clear
+}
+v.setSelectedRange(NSMakeRange(3, 0))
+precondition(!hidden(0) && hidden(6))
+v.setSelectedRange(NSMakeRange(9, 0))
+precondition(hidden(0) && !hidden(6))
+v.setSelectedRange(v.content.range(of: "斜体"))
+precondition(hidden(6) && !hidden(v.content.range(of: "*斜体").location))
+v.toggle()
+precondition(!hidden(0) && !hidden(6))
+v.toggle()
+precondition(v.string == original)
+let taskOffset = v.content.range(of: "任务").location
+v.toggleTask(at: taskOffset)
+precondition(v.string.contains("[x]"))
+v.toggleTask(at: taskOffset)
+precondition(v.string == original)
+let header = v.content.range(of: "| 列").location
+precondition(hidden(header))
+v.setSelectedRange(NSMakeRange(header + 2, 0))
+precondition(!hidden(header))
+let keyword = v.content.range(of: "let x").location
+precondition(
+  v.textStorage!.attribute(.foregroundColor, at: keyword, effectiveRange: nil) as? NSColor
+    == NSColor.systemPurple)
+print("PASS focus, selection, source, checkbox, table, fenced syntax")

@@ -1,0 +1,184 @@
+import AppKit
+
+extension NSAttributedString.Key {
+  static let decoration = NSAttributedString.Key("MarkLite.Decoration")
+}
+
+extension Editor {
+  func touches(_ r: NSRange) -> Bool {
+    let s = selectedRange()
+    if s.length == 0 { return s.location >= r.location && s.location <= NSMaxRange(r) }
+    return NSIntersectionRange(s, r).length > 0
+  }
+  func conceal(_ r: NSRange) {
+    guard r.length > 0 else { return }
+    textStorage?.addAttributes(
+      [
+        .foregroundColor: NSColor.clear, .font: NSFont.systemFont(ofSize: 0.01),
+        .strikethroughStyle: 0, .underlineStyle: 0,
+      ], range: r)
+  }
+  // Repaint only the lines losing and gaining focus. Character edits own their own invalidation.
+  func focusChanged() {
+    let current = selectedRange()
+    let previous = focus
+    focus = current
+    guard !source, !painting, !hasMarkedText(), dirty.length == 0, current != previous else {
+      return
+    }
+    if current.length > 6000 || previous.length > 6000 {
+      refresh()
+      return
+    }
+    var seen = Set<Int>()
+    for r in [previous, current] where NSMaxRange(r) <= content.length {
+      let line = content.lineRange(for: r)
+      if line.length > 0 && seen.insert(line.location).inserted {
+        dirty = line
+        paint()
+      }
+    }
+  }
+  static let syntax = try! NSRegularExpression(
+    pattern:
+      #"(//.*|# .*|"(?:\\.|[^"\\])*"|'[^']*')|\b(let|var|func|if|else|in|for|while|guard|return|import|def|class|struct|enum|public|private|const|function|async|await|true|false|nil|null|print|throw|try|switch|case|break)\b|\b\d+(?:\.\d+)?\b"#
+  )
+  static let task = try! NSRegularExpression(pattern: #"^(\s*)[-*+]\s+\[([ xX])\]\s+"#)
+  static let imageLine = try! NSRegularExpression(pattern: #"^\s*!\[([^\]]*)\]\((.+)\)\s*$"#)
+  func decorate(_ kind: String, _ range: NSRange, height: CGFloat = 0, indent: CGFloat = 0) {
+    conceal(range)
+    let p = NSMutableParagraphStyle()
+    p.minimumLineHeight = height > 0 ? height : size + 7
+    p.firstLineHeadIndent = indent
+    p.headIndent = indent
+    textStorage?.addAttribute(.paragraphStyle, value: p, range: content.lineRange(for: range))
+    textStorage?.addAttribute(.decoration, value: kind, range: range)
+  }
+  func style(_ line: NSRange, _ store: NSTextStorage) {
+    let value = content.substring(with: line)
+    let local = NSMakeRange(0, line.length)
+    let accent = NSColor.systemTeal
+    let mono = NSFont.monospacedSystemFont(ofSize: size - 2, weight: .regular)
+    let active = touches(line)
+    if index.code(line.location) {
+      store.addAttributes(
+        [.font: mono, .backgroundColor: NSColor.quaternaryLabelColor], range: line)
+      if value.trimmingCharacters(in: .whitespaces).hasPrefix("```")
+        || value.trimmingCharacters(in: .whitespaces).hasPrefix("~~~")
+      {
+        if !active { decorate("fence", line, height: 5) }
+        return
+      }
+      for m in Self.syntax.matches(in: value, range: local) {
+        let color: NSColor
+        if m.range(at: 1).location != NSNotFound {
+          let first = (value as NSString).character(at: m.range.location)
+          color = first == 47 || first == 35 ? .secondaryLabelColor : .systemRed
+        } else {
+          color = m.range(at: 2).location != NSNotFound ? .systemPurple : .systemBlue
+        }
+        store.addAttribute(
+          .foregroundColor, value: color,
+          range: NSMakeRange(line.location + m.range.location, m.range.length))
+      }
+      return
+    }
+    if !active {
+      if Self.imageLine.firstMatch(in: value, range: local) != nil {
+        decorate("image", line, height: 190)
+        return
+      }
+      if let kind = tableKind(line, value) {
+        decorate(kind, line, height: kind == "divider" ? 2 : size + 17)
+        return
+      }
+    }
+    var base = size
+    for m in Self.tokens.matches(in: value, range: local) {
+      let r = NSMakeRange(line.location + m.range.location, m.range.length)
+      let kind = (1..<m.numberOfRanges).first { m.range(at: $0).location != NSNotFound }
+      var trim = 0
+      switch kind {
+      case 1:
+        let level = content.substring(with: r).filter { $0 == "#" }.count
+        base += CGFloat([15, 9, 5, 3, 2, 1][level - 1])
+        store.addAttribute(
+          .font, value: NSFont.systemFont(ofSize: base, weight: .bold), range: line)
+        if !active {
+          conceal(r)
+          continue
+        }
+      case 2:
+        store.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: line)
+        if !active {
+          decorate("quote", r, indent: 12)
+          continue
+        }
+      case 3:
+        if !active {
+          if let task = Self.task.firstMatch(in: value, range: local) {
+            let checked = (value as NSString).substring(with: task.range(at: 2)) != " "
+            if checked {
+              store.addAttributes(
+                [.strikethroughStyle: 1, .foregroundColor: NSColor.secondaryLabelColor], range: line
+              )
+            }
+            decorate(
+              checked ? "done" : "todo", NSMakeRange(line.location, task.range.length),
+              indent: 26 + CGFloat(task.range(at: 1).length) * 5)
+            continue
+          }
+          let prefix = content.substring(with: r).trimmingCharacters(in: .whitespaces)
+          if prefix.count == 1 {
+            decorate("bullet", r, indent: 18 + CGFloat(max(0, r.length - 2)) * 5)
+            continue
+          }
+        }
+      case 4:
+        store.addAttributes(
+          [.font: mono, .backgroundColor: NSColor.quaternaryLabelColor], range: r)
+        trim = 1
+      case 5:
+        store.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: base), range: r)
+        trim = 2
+      case 6:
+        store.addAttribute(.obliqueness, value: 0.18, range: r)
+        trim = 1
+      case 7:
+        store.addAttribute(.strikethroughStyle, value: 1, range: r)
+        trim = 2
+      case 8:
+        store.addAttributes([.foregroundColor: NSColor.linkColor, .underlineStyle: 1], range: r)
+        let tail = content.range(of: "](", options: [], range: r)
+        if !touches(r), tail.location != NSNotFound {
+          conceal(NSMakeRange(r.location, 1))
+          conceal(NSMakeRange(tail.location, NSMaxRange(r) - tail.location))
+        }
+        continue
+      case 9:
+        if !active {
+          decorate("rule", line, height: 12)
+          continue
+        }
+      default: break
+      }
+      if trim > 0 {
+        if !touches(r) {
+          conceal(NSMakeRange(r.location, trim))
+          conceal(NSMakeRange(NSMaxRange(r) - trim, trim))
+        }
+      } else {
+        store.addAttribute(.foregroundColor, value: accent, range: r)
+      }
+    }
+  }
+  func toggleTask(at offset: Int) {
+    let line = content.lineRange(for: NSMakeRange(offset, 0))
+    guard !index.code(line.location),
+      let m = Self.task.firstMatch(
+        in: content.substring(with: line), range: NSMakeRange(0, line.length))
+    else { return }
+    let r = NSMakeRange(line.location + m.range(at: 2).location, 1)
+    replace(r, content.substring(with: r) == " " ? "x" : " ", select: selectedRange())
+  }
+}
