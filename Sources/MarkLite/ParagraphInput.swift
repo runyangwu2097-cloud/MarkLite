@@ -1,0 +1,232 @@
+import AppKit
+
+final class ParagraphInput: NSTextView {
+  weak var page: PageView?
+  var initialTop: CGFloat?
+  var depth = 0
+  var marked: Bool { depth > 0 || hasMarkedText() }
+  override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+    depth += 1
+    super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+    depth -= 1
+    page?.resizeInput()
+  }
+  override func unmarkText() {
+    depth += 1
+    super.unmarkText()
+    depth -= 1
+    page?.syncInput()
+  }
+  override func insertText(_ string: Any, replacementRange: NSRange) {
+    depth += 1
+    super.insertText(string, replacementRange: replacementRange)
+    depth -= 1
+    page?.syncInput()
+  }
+  override func paste(_ sender: Any?) {
+    if let page, !marked,
+      NSPasteboard.general.string(forType: .string) == nil
+        || !page.editor.imageURLs(.general).isEmpty
+    {
+      page.fullEditor(page.selection)
+      page.editor.paste(sender)
+    } else {
+      super.paste(sender)
+    }
+  }
+  override func didChangeText() {
+    super.didChangeText()
+    page?.syncInput()
+  }
+  override func keyDown(with event: NSEvent) {
+    if !marked, let page {
+      if event.keyCode == 53 {
+        page.finish()
+        return
+      }
+      let r = selectedRange()
+      if r.length == 0
+        && ((r.location == 0 && [51, 123, 126].contains(event.keyCode))
+          || (r.location == string.utf16.count && [117, 124, 125].contains(event.keyCode)))
+      {
+        if [123, 124, 125, 126].contains(event.keyCode),
+          event.modifierFlags.intersection([.command, .option, .shift]).isEmpty
+        {
+          let previous = event.keyCode == 123 || event.keyCode == 126
+          let offset = page.selection.location
+          page.finish()
+          let adjacent = page.index(offset: offset) + (previous ? -1 : 1)
+          if page.rows.indices.contains(adjacent) {
+            let row = page.rows[adjacent]
+            page.edit(at: previous ? NSMaxRange(row.range) : row.range.location)
+            page.scrollToVisible(row.box)
+          }
+        } else {
+          page.fullEditor(page.selection)
+          page.editor.keyDown(with: event)
+        }
+        return
+      }
+    }
+    super.keyDown(with: event)
+  }
+  @objc func leaveMarkup(_ sender: Any?) { page?.finish() }
+  override func performTextFinderAction(_ sender: Any?) {
+    guard let page, !marked else { return }
+    page.fullEditor(page.selection)
+    page.editor.performTextFinderAction(sender)
+  }
+}
+
+extension PageView {
+  var selection: NSRange {
+    guard let i = active, let input else { return readingSelection ?? editor.selectedRange() }
+    let r = input.selectedRange()
+    return NSMakeRange(rows[i].range.location + r.location, r.length)
+  }
+  func edit(at offset: Int) {
+    guard !editor.composing, !rows.isEmpty else { return }
+    finish()
+    let i = index(offset: offset)
+    let row = rows[i]
+    guard NSMaxRange(row.range) <= editor.content.length else {
+      rebuild()
+      return
+    }
+    let entryAnchor = anchor()
+    originalHeight = row.box.height
+    let field = ParagraphInput(frame: row.box)
+    field.isRichText = false
+    field.allowsUndo = false
+    field.isHorizontallyResizable = false
+    field.isVerticallyResizable = false
+    field.textContainerInset = .zero
+    field.textContainer?.lineFragmentPadding = 0
+    field.textContainer?.widthTracksTextView = true
+    field.textContainer?.heightTracksTextView = false
+    field.textContainer?.containerSize = NSSize(
+      width: row.box.width, height: CGFloat.greatestFiniteMagnitude)
+    field.isAutomaticQuoteSubstitutionEnabled = false
+    field.isAutomaticDashSubstitutionEnabled = false
+    field.backgroundColor = Reading.paper
+    field.insertionPointColor = Reading.accent
+    field.string = editor.content.substring(with: row.range)
+    field.textColor = Reading.ink
+    field.font =
+      row.code
+      ? .monospacedSystemFont(ofSize: editor.size - 2, weight: .regular)
+      : .systemFont(
+        ofSize: editor.size + (row.heading == nil ? 0 : 4),
+        weight: row.heading == nil ? .regular : .semibold)
+    field.defaultParagraphStyle = editor.plain[.paragraphStyle] as? NSParagraphStyle
+    field.setSelectedRange(
+      NSMakeRange(min(row.range.length, max(0, offset - row.range.location)), 0))
+    input = field
+    active = i
+    addSubview(field)
+    field.page = self
+    window?.makeFirstResponder(field)
+    resizeInput()
+    restore(entryAnchor)
+    if entryAnchor.0 == row.range.location { field.initialTop = visibleRect.minY }
+    needsDisplay = true
+  }
+  func resizeInput() {
+    guard let i = active, let field = input, let lm = field.layoutManager,
+      let tc = field.textContainer
+    else { return }
+    lm.ensureLayout(for: tc)
+    let h = ceil(max(lm.usedRect(for: tc).maxY, lm.extraLineFragmentRect.maxY, editor.size + 6)) + 6
+    field.frame.size.height = h
+    if rows[i].box.height != h {
+      adjust(i, h)
+      resize()
+      needsDisplay = true
+    }
+  }
+  func syncInput() {
+    guard !syncing, let field = input, !field.marked, let i = active else { return }
+    syncing = true
+    defer { syncing = false }
+    let r = rows[i].range
+    guard NSMaxRange(r) <= editor.content.length else { return }
+    let text = field.string
+    if !editor.content.substring(with: r).utf8.elementsEqual(text.utf8) {
+      let previous = editor.revision
+      editor.replace(r, text, select: selection)
+      guard editor.revision != previous else { return }
+      let delta = text.utf16.count - r.length
+      rows[i].range.length += delta
+      if delta != 0 {
+        for j in (i + 1)..<rows.count {
+          rows[j].range.location += delta
+          rows[j].heading?.offset += delta
+        }
+      }
+      resizeInput()
+    }
+  }
+  func detach() {
+    input?.page = nil
+    input?.removeFromSuperview()
+    input = nil
+    active = nil
+  }
+  func finish() {
+    guard let i = active, !editor.composing else { return }
+    cancelMotion()
+    // Capture before committing or moving the first responder. The current
+    // top paragraph can be unrelated to the one we are editing.
+    let top = visibleRect.minY
+    // A partially visible row may shrink enough in the native field that
+    // the next row temporarily becomes the first visible one.
+    let visible = input?.initialTop == top ? i : index(at: top)
+    let gap = rows[visible].box.minY - top
+    syncInput()
+    let caret = selection
+    let old = (rows[visible].range.location, gap)
+    window?.makeFirstResponder(self)
+    detach()
+    if NSMaxRange(caret) <= editor.content.length { editor.setSelectedRange(caret) }
+    editor.leaveMarkup(nil)
+    if revision != editor.revision {
+      rebuild(at: old)
+    } else {
+      adjust(i, originalHeight)
+      resize()
+      restore(old)
+      needsDisplay = true
+    }
+  }
+  func fullEditor(_ range: NSRange) {
+    guard !editor.composing else { return }
+    finish()
+    enclosingScrollView?.isHidden = true
+    owner?.scroll.isHidden = false
+    editor.window?.makeFirstResponder(editor)
+    editor.previewing = false
+    if NSMaxRange(range) <= editor.content.length {
+      editor.setSelectedRange(range)
+      editor.refresh()
+      editor.scrollRangeToVisible(range)
+    }
+  }
+  @objc func leaveMarkup(_ sender: Any?) { finish() }
+  @objc func toggleSection(_ sender: Any?) {
+    finish()
+    editor.toggleSection(sender)
+    rebuild()
+  }
+  @objc func expandSections(_ sender: Any?) {
+    finish()
+    editor.expandSections(sender)
+    rebuild()
+  }
+  override func selectAll(_ sender: Any?) {
+    readingSelection = NSMakeRange(0, editor.content.length)
+  }
+  override func performTextFinderAction(_ sender: Any?) {
+    fullEditor(selection)
+    editor.performTextFinderAction(sender)
+  }
+}

@@ -1,6 +1,7 @@
 import AppKit
 
 extension NSAttributedString.Key {
+  static let imageSource = Self("MarkLite.ImageSource")
   static let inlineCode = NSAttributedString.Key("MarkLite.InlineCode")
   static let decoration = NSAttributedString.Key("MarkLite.Decoration")
 }
@@ -12,9 +13,9 @@ extension Editor {
     if s.length == 0 { return s.location >= r.location && s.location <= NSMaxRange(r) }
     return NSIntersectionRange(s, r).length > 0
   }
-  func conceal(_ r: NSRange) {
+  func conceal(_ store: NSTextStorage, _ r: NSRange) {
     guard r.length > 0 else { return }
-    textStorage?.addAttributes(
+    store.addAttributes(
       [
         .foregroundColor: NSColor.clear, .font: NSFont.systemFont(ofSize: 0.01),
         .strikethroughStyle: 0, .underlineStyle: 0,
@@ -73,8 +74,11 @@ extension Editor {
   static let task = try! NSRegularExpression(pattern: #"^(\s*)[-*+]\s+\[([ xX])\]\s+"#)
   nonisolated static let imageLine = try! NSRegularExpression(
     pattern: #"^\s*!\[([^\]]*)\]\((.+)\)\s*$"#)
-  func decorate(_ kind: String, _ range: NSRange, height: CGFloat = 0, indent: CGFloat = 0) {
-    conceal(range)
+  func decorate(
+    _ store: NSTextStorage, _ kind: String, _ range: NSRange, height: CGFloat = 0,
+    indent: CGFloat = 0
+  ) {
+    conceal(store, range)
     let p = NSMutableParagraphStyle()
     p.minimumLineHeight = height > 0 ? height : size + 9
     if indent > 0 {
@@ -83,10 +87,12 @@ extension Editor {
     }
     p.firstLineHeadIndent = indent
     p.headIndent = indent
-    textStorage?.addAttribute(.paragraphStyle, value: p, range: content.lineRange(for: range))
-    textStorage?.addAttribute(.decoration, value: kind, range: range)
+    store.addAttribute(.paragraphStyle, value: p, range: content.lineRange(for: range))
+    store.addAttribute(.decoration, value: kind, range: range)
   }
-  func style(_ line: NSRange, _ store: NSTextStorage) {
+  func style(_ line: NSRange, _ store: NSTextStorage, preload: Bool, readingWidth: CGFloat? = nil) {
+    let inkWidth = readingWidth ?? self.inkWidth
+    func touches(_ range: NSRange) -> Bool { readingWidth == nil && self.touches(range) }
     let value = content.substring(with: line)
     let local = NSMakeRange(0, line.length)
     let accent = Reading.accent
@@ -103,35 +109,41 @@ extension Editor {
       if value.trimmingCharacters(in: .whitespaces).hasPrefix("```")
         || value.trimmingCharacters(in: .whitespaces).hasPrefix("~~~")
       {
-        if !active { decorate("fence", line, height: 11) }
+        if !active { decorate(store, "fence", line, height: 11) }
         return
       }
       if !value.isEmpty { highlight(line, value, store) }
       return
     }
     if let image = Self.imageLine.firstMatch(in: value, range: local) {
-      let height = images.height(
-        for: (value as NSString).substring(with: image.range(at: 2)), width: inkWidth)
+      let path = (value as NSString).substring(with: image.range(at: 2))
+      let height = images.height(for: path, width: inkWidth)
+      // Start decoding in the lookahead region, before the placeholder is visible.
+      if let url = images.local(path) {
+        store.addAttribute(.imageSource, value: url, range: line)
+        // Styling offscreen paragraphs must not decode the whole image library.
+        if preload { _ = previewImage(url, path: path, width: inkWidth, height: height) }
+      }
       if active && (selectedRange().location != line.location || selectedRange().length > 0) {
         let p = NSMutableParagraphStyle()
         p.paragraphSpacing = max(0, height - size - 4)
         store.addAttribute(.paragraphStyle, value: p, range: content.lineRange(for: line))
         store.addAttribute(.foregroundColor, value: accent, range: line)
       } else {
-        decorate("image", line, height: height)
+        decorate(store, "image", line, height: height)
       }
       return
     }
     if !active {
       if let (kind, divider) = tableKind(line, value) {
         if kind == "divider" {
-          decorate(kind, line, height: 2)
+          decorate(store, kind, line, height: 2)
           return
         }
         if let cells = TableCells(
           row: value, divider: divider, width: inkWidth, pointSize: size, header: kind == "header")
         {
-          decorate(kind, line, height: cells.height)
+          decorate(store, kind, line, height: cells.height)
           store.addAttribute(.tableCells, value: cells, range: line)
           return
         }
@@ -156,13 +168,15 @@ extension Editor {
             .font: NSFont.systemFont(ofSize: base, weight: level <= 2 ? .bold : .semibold),
           ], range: line)
         if !active {
-          conceal(r)
+          conceal(store, r)
           continue
         }
       case 2:
         store.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: line)
         if !active {
-          decorate("quote", r, indent: 12)
+          decorate(store, "quote", r, indent: 12)
+          // Keep the rule discoverable when only wrapped continuation lines repaint.
+          store.addAttribute(.decoration, value: "quote", range: line)
           continue
         }
       case 3:
@@ -175,25 +189,31 @@ extension Editor {
               )
             }
             decorate(
+              store,
               checked ? "done" : "todo", NSMakeRange(line.location, task.range.length),
               indent: 26 + CGFloat(task.range(at: 1).length) * 5)
             continue
           }
           let prefix = content.substring(with: r).trimmingCharacters(in: .whitespaces)
           if prefix.count == 1 {
-            decorate("bullet", r, indent: 18 + CGFloat(max(0, r.length - 2)) * 5)
+            let leading = value.prefix(while: { $0.isWhitespace }).count
+            decorate(store, "bullet", r, indent: 18 + CGFloat(leading) * 5)
             continue
           }
         }
       case 4:
+        // Hidden delimiters have a tiny font and can occupy a different
+        // fragment. Only visible glyphs should determine the highlight.
+        let ink = touches(r) ? r : NSMakeRange(r.location + 1, r.length - 2)
         store.addAttributes(
           [
             .font: mono, .foregroundColor: Reading.inline,
             .inlineCode: true,
-          ], range: r)
+          ], range: ink)
         trim = 1
       case 5:
-        store.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: base), range: r)
+        store.addAttribute(
+          .font, value: NSFont.systemFont(ofSize: base, weight: .semibold), range: r)
         trim = 2
       case 6:
         store.addAttribute(.obliqueness, value: 0.18, range: r)
@@ -205,21 +225,21 @@ extension Editor {
         store.addAttributes([.foregroundColor: Reading.accent, .underlineStyle: 1], range: r)
         let tail = content.range(of: "](", options: [], range: r)
         if !touches(r), tail.location != NSNotFound {
-          conceal(NSMakeRange(r.location, 1))
-          conceal(NSMakeRange(tail.location, NSMaxRange(r) - tail.location))
+          conceal(store, NSMakeRange(r.location, 1))
+          conceal(store, NSMakeRange(tail.location, NSMaxRange(r) - tail.location))
         }
         continue
       case 9:
         if !active {
-          decorate("rule", line, height: 12)
+          decorate(store, "rule", line, height: 12)
           continue
         }
       default: break
       }
       if trim > 0 {
         if !touches(r) {
-          conceal(NSMakeRange(r.location, trim))
-          conceal(NSMakeRange(NSMaxRange(r) - trim, trim))
+          conceal(store, NSMakeRange(r.location, trim))
+          conceal(store, NSMakeRange(NSMaxRange(r) - trim, trim))
         }
       } else {
         store.addAttribute(.foregroundColor, value: accent, range: r)

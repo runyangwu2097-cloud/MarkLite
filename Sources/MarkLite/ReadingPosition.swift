@@ -2,7 +2,25 @@ import AppKit
 
 // Keep a source anchor plus its vertical displacement, including partially visible images.
 extension Editor {
+  // Capture the paragraph at the viewport edge before revealing or hiding
+  // syntax. The insertion point may be many screens away.
+  func readingAnchor() -> (Int, CGFloat)? {
+    guard content.length > 0, let lm = layoutManager, let tc = textContainer else { return nil }
+    let top = visibleRect.minY
+    let origin = textContainerOrigin.y
+    let strip = NSMakeRect(0, max(0, top - origin), tc.containerSize.width, 1)
+    let glyphs = lm.glyphRange(forBoundingRect: strip, in: tc)
+    guard glyphs.location != NSNotFound, glyphs.length > 0 else { return nil }
+    let character = lm.characterIndexForGlyph(at: glyphs.location)
+    let start = content.lineRange(for: NSMakeRange(character, 0)).location
+    guard start < content.length else { return nil }
+    let rect = lm.lineFragmentRect(
+      forGlyphAt: lm.glyphIndexForCharacter(at: start), effectiveRange: nil)
+    return (start, rect.minY + origin - top)
+  }
+
   func reloadPreservingPosition(_ value: String) {
+    let pageAnchor = page?.shown == true ? page?.anchor() : nil
     let before = string as NSString
     let after = value as NSString
     let caret = selectedRange()
@@ -66,6 +84,7 @@ extension Editor {
       scroll(NSPoint(x: origin.x, y: position))
       refresh()
     }
+    if let pageAnchor { page?.rebuild(at: (map(min(pageAnchor.0, before.length)), pageAnchor.1)) }
     needsDisplay = true
   }
 }

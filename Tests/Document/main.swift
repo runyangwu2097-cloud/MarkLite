@@ -57,6 +57,11 @@ func bench(_ label: String, _ count: Int, _ action: (Int) -> Void) {
   fflush(stdout)
 }
 pump(0.1)
+require(e.previewing && !e.shouldDrawInsertionPoint, "existing file opens in reader")
+_ = render()
+let initialHits = e.readerStats.hits
+_ = render()
+require(e.readerStats.hits > initialHits, "second draw reuses reading layout")
 func captureWindow(_ name: String) throws {
   guard let view = w.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
   else { fail("window") }
@@ -284,10 +289,46 @@ if d.rows.count > 2 {
   d.tree.selectRowIndexes(IndexSet(integer: last), byExtendingSelection: false)
   d.jump()
   pump(0.07)
-  e.stopOutlineScroll()
+  NotificationCenter.default.post(
+    name: NSScrollView.willStartLiveScrollNotification, object: d.scroll)
+  require(e.outlineTimer == nil, "manual scroll must interrupt navigation")
   let stopped = e.visibleRect.origin
   pump(0.35)
   require(e.outlineTimer == nil && e.visibleRect.origin == stopped, "interrupted animation")
+  if let image = images.first {
+    let caret = e.selectedRange()
+    jump(image)
+    pump(0.15)
+    let start = e.visibleRect.minY
+    for delta: CGFloat in [160, 320, 0] {
+      e.scroll(NSPoint(x: 0, y: start + delta))
+      pump(0.08)
+      require(abs(e.visibleRect.minY - start - delta) < 1, "unexpected jump near image")
+      require(e.selectedRange() == caret && e.previewing, "scroll changed reading state")
+    }
+    let expected = d.rows.lastIndex { $0.heading.offset <= image } ?? -1
+    require(
+      d.tree.selectedRow == expected,
+      "image outline expected \(expected), got \(d.tree.selectedRow)")
+    // Cross each diagram in both directions without moving the text selection.
+    for offset in images {
+      jump(offset)
+      pump(0.05)
+      let origin = e.visibleRect.minY
+      for delta: CGFloat in [210, 420, 210, 0, -210, 0] {
+        e.scroll(NSPoint(x: 0, y: max(0, origin + delta)))
+        let requested = e.visibleRect.minY
+        pump(1.0 / 120)
+        require(abs(e.visibleRect.minY - requested) < 1, "drift crossing image at \(offset)")
+        require(e.selectedRange() == caret && e.previewing && e.outlineTimer == nil)
+      }
+      pump(0.06)
+      let section = d.rows.lastIndex { $0.heading.offset <= offset } ?? -1
+      if e.visibleRect.maxY < e.bounds.maxY - 1 {
+        require(d.tree.selectedRow == section, "outline after reversing at \(offset)")
+      }
+    }
+  }
 }
 d.switchMode()
 require(e.source)

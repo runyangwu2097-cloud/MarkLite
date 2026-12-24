@@ -7,6 +7,7 @@ final class ImagePreview: NSView {
   private let url: URL
   private var request = 0
   private var picture: NSImage?
+  private(set) var vector: NSImageRep?
   private var failed = false
   private(set) var zoom: CGFloat = 1
   private var offset = NSPoint.zero
@@ -54,10 +55,16 @@ final class ImagePreview: NSView {
     let url = self.url
     Images.queue.async { [weak self] in
       guard self != nil else { return }
-      let high = Images.thumbnail(url, pixels: 3584)
+      let svg = Images.vectorPreview(url)
+      let high = svg == nil ? Images.thumbnail(url, pixels: 3584) : nil
       DispatchQueue.main.async { [weak self] in
         guard let self, self.request == token else { return }
-        if let high { self.picture = NSImage(cgImage: high, size: .zero) }
+        self.vector = svg?.representations.first
+        if let svg {
+          self.picture = svg
+        } else if let high {
+          self.picture = NSImage(cgImage: high, size: .zero)
+        }
         self.failed = self.picture == nil
         self.needsDisplay = true
       }
@@ -143,10 +150,14 @@ final class ImagePreview: NSView {
     if let picture {
       let s = extent
       viewport.clip()
+      let rect = NSMakeRect(
+        viewport.midX + offset.x - s.width / 2, viewport.midY + offset.y - s.height / 2, s.width,
+        s.height)
+      // Draw the validated SVG representation at the current scale, bypassing
+      // NSImage's bitmap cache. Only the clipped viewport is visible.
+      if let vector, vector.draw(in: rect) { return }
       picture.draw(
-        in: NSMakeRect(
-          viewport.midX + offset.x - s.width / 2, viewport.midY + offset.y - s.height / 2, s.width,
-          s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+        in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
         hints: [.interpolation: NSImageInterpolation.high.rawValue])
     } else {
       let message =

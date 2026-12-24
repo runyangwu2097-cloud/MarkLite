@@ -67,7 +67,7 @@ func fontAt(_ i: Int) -> NSFont {
   t.textStorage!.attribute(.font, at: i, effectiveRange: nil) as! NSFont
 }
 require(fontAt(0).pointSize > fontAt(9).pointSize)
-require(NSFontManager.shared.traits(of: fontAt(10)).contains(.boldFontMask))
+require(fontAt(10) == NSFont.systemFont(ofSize: t.size, weight: .semibold))
 require(fontAt(22).isFixedPitch)
 t.setSelectedRange(NSMakeRange(t.content.length, 0))
 t.insertNewline(nil)
@@ -146,14 +146,35 @@ let bytesSaved = try Data(contentsOf: file)
 require(
   bytesSaved == payload && images.local("../outside.png") == nil
     && images.local("https://example.org/remote.png") == nil)
+require(Images.ratio(at: file) == 0.3, "PNG dimensions before decoding")
 let thumb = Images.thumbnail(file)!
 require(thumb.width == 1400 && thumb.height == 420)
+let fitted = Images.thumbnail(file, pixels: 2048, targetWidth: 1440)
+require(fitted?.width == 1440 && fitted?.height == 432, "PNG prepared at display size")
 var completed = false
 _ = images.preview(file) { completed = true }
 for _ in 0..<80 where !completed { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.025)) }
 require(completed && images.cache.object(forKey: file as NSURL) != nil)
+require(images.cachedPreview(file, width: 720) === images.cache.object(forKey: file as NSURL))
 images.purge()
 require(images.cache.object(forKey: file as NSURL) == nil)
+require(images.cachedPreview(file, width: 720) == nil)
+// A cold image must start decoding during styling, without a draw pass.
+let preload = Editor(frame: NSMakeRect(0, 0, 720, 480))
+preload.images.base = sandbox
+preload.load("正文\n" + markdown + "\n")
+for _ in 0..<80 where preload.images.cache.object(forKey: file as NSURL) == nil {
+  RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.025))
+}
+require(preload.images.cache.object(forKey: file as NSURL) != nil, "image prefetch before draw")
+require(preload.images.height(for: name, width: 720) == 224, "prefetched image height")
+preload.images.purge()
+preload.prefetchReturningImages(
+  in: NSMakeRange(0, preload.content.length), previous: NSRange(), store: preload.textStorage!)
+for _ in 0..<80 where preload.images.cache.object(forKey: file as NSURL) == nil {
+  RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.025))
+}
+require(preload.images.cache.object(forKey: file as NSURL) != nil, "returning image after eviction")
 let clipboard = NSPasteboard.withUniqueName()
 defer { clipboard.releaseGlobally() }
 clipboard.setData(payload, forType: .png)
@@ -190,6 +211,19 @@ func decodeDiagram(_ body: String) -> CGImage? {
   Images.diagram(Data((diagramStart + body + "</svg>").utf8))
 }
 require(decodeDiagram(#"<rect width="50" height="30" fill="red"/>"#)?.height == 700)
+let tallSVG = Data(
+  #"<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1200"><rect width="600" height="1200" fill="white"/></svg>"#
+    .utf8)
+let portrait = Images.diagram(tallSVG, targetWidth: 1100)
+require(portrait?.width == 1100 && portrait?.height == 2200, "portrait SVG preserves Retina width")
+let narrowSVG = Data(
+  #"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1000"><rect width="1" height="50" fill="red"/></svg>"#
+    .utf8)
+let narrow = Images.diagram(narrowSVG, targetWidth: 1452)
+require(
+  narrow != nil && narrow!.height <= 8192 && narrow!.width * narrow!.height <= 2048 * 1904,
+  "bounded SVG")
+print("PASS display-sized thumbnails and portrait SVG limits")
 for bad in ["<script/>", #"<image href="file:///test"/>"#, #"<rect fill="url(other)"/>"#] {
   require(decodeDiagram(bad) == nil)
 }
@@ -198,7 +232,23 @@ let rendered = TableCells(
   row: "| **标题** | " + sentence + " |", divider: "| --- | --------- |", width: 420, pointSize: 16,
   header: false)
 require(rendered?.values.map { $0.string } == ["标题", sentence])
+require(
+  (rendered?.values.first?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+    == NSFont.systemFont(ofSize: 14, weight: .semibold))
 require((rendered?.height ?? 0) > 100)
+func breakCells(_ text: String) -> TableCells {
+  TableCells(
+    row: "| " + text + " | 测试 |", divider: "| --- | --- |", width: 720,
+    pointSize: 17, header: false)!
+}
+let oneLine = breakCells("第一行第二行")
+for tag in ["<br>", "<BR/>", "<br />"] {
+  let cells = breakCells("第一行" + tag + "第二行")
+  require(cells.values[0].string == "第一行\n第二行" && cells.height > oneLine.height)
+}
+require(breakCells("**甲<br>乙**<br>`<br>`").values[0].string == "甲\n乙\n<br>")
+require(breakCells("甲<br><br>乙").height > breakCells("甲<br>乙").height)
+print("PASS table hard breaks, repeated breaks and literal inline code")
 print("PASS static diagrams and wrapped table cells")
 v.setSelectedRange(NSMakeRange(header + 2, 0))
 let beforeEscape = v.string
@@ -206,8 +256,10 @@ let escape = NSEvent.keyEvent(
   with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
   characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53)!
 v.keyDown(with: escape)
+require(!v.shouldDrawInsertionPoint && v.insertionPointColor.alphaComponent == 0)
 require(hidden(header) && v.selectedRange().location == header + 2 && v.string == beforeEscape)
 v.setSelectedRange(NSMakeRange(header + 3, 0))
+require(v.insertionPointColor == Reading.accent)
 require(!hidden(header))
 let sections = MarkDocument()
 let foldSample =
@@ -292,3 +344,335 @@ func checkTableInk(_ scale: Int, _ offset: CGFloat) {
 }
 for scale in [1, 2] { for y: CGFloat in [0, 0.25, 0.5, 0.75] { checkTableInk(scale, y) } }
 print("PASS mixed-font table ink at 1x and 2x")
+
+func checkReaderLayout() throws {
+  let reader = MarkDocument()
+  let sample = "首行前 gjpqy"
+  let headings = (1...6).map { String(repeating: "#", count: $0) + " " + sample }
+  let fixture = (headings + [sample, "```c", sample, "```", "首行 `cpu` 的前 8 个累计计数"])
+    .joined(separator: "\n")
+  try reader.read(from: Data(fixture.utf8), ofType: "Markdown")
+  reader.makeWindowControllers()
+  let view = reader.editor
+  let window = view.window!
+  let layout = view.layoutManager!
+  for width: CGFloat in [1240, 1440, 1101] {
+    window.setContentSize(NSSize(width: width, height: 740))
+    window.layoutIfNeeded()
+    let pixels = reader.side.frame.width * window.backingScaleFactor
+    require(abs(pixels - pixels.rounded()) < 0.001, "fractional sidebar pixels")
+  }
+  reader.syncOutline()
+  for row in 0..<6 {
+    let cell = reader.tree.view(atColumn: 0, row: row, makeIfNecessary: true) as! NSTableCellView
+    let label = cell.textField!
+    require(label.bounds.height >= label.intrinsicContentSize.height, "outline height")
+  }
+  let samples = try NSRegularExpression(pattern: sample).matches(
+    in: fixture, range: NSMakeRange(0, fixture.utf16.count))
+  require(samples.count == 8)
+  for size: CGFloat in [12, 15, 17, 20, 24, 32] {
+    view.size = size
+    view.refresh()
+    for match in samples {
+      let glyph = layout.glyphIndexForCharacter(at: match.range.location)
+      let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+      let baseline = layout.location(forGlyphAt: glyph).y
+      let run = view.textStorage!.attributedSubstring(from: match.range)
+      let ink = CTLineGetBoundsWithOptions(
+        CTLineCreateWithAttributedString(run), .useGlyphPathBounds)
+      require(
+        !ink.isEmpty && baseline >= ink.maxY && baseline - ink.minY <= line.height,
+        "glyph outside line at \(match.range.location), size \(size)")
+    }
+  }
+  reader.close()
+}
+try checkReaderLayout()
+print("PASS sidebar pixels, outline height and mixed-script ink in headings, body and code")
+
+func checkScrollReuse() {
+  let reader = MarkDocument()
+  reader.initial = String(repeating: "正文 **重点** 和 `code`。\n", count: 1200)
+  reader.makeWindowControllers()
+  let editor = reader.editor
+  editor.window?.layoutIfNeeded()
+  RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+  editor.leaveMarkup(nil)
+  editor.refresh()
+  let first = editor.lastViewport
+  for y in stride(from: 96, through: 2880, by: 96) {
+    editor.scroll(NSPoint(x: 0, y: CGFloat(y)))
+    editor.paint()
+  }
+  let styled = editor.lastViewport
+  require(styled.location == first.location && styled.length > first.length)
+  let at = editor.content.range(of: "重点").location
+  func emphasis() -> NSFont {
+    editor.textStorage!.attribute(.font, at: at, effectiveRange: nil) as! NSFont
+  }
+  let font = emphasis()
+  editor.scroll(.zero)
+  editor.paint()
+  require(editor.lastViewport == styled && font == emphasis())
+  let caret = editor.selectedRange()
+  let revision = editor.revision
+  let until = Date(timeIntervalSinceNow: 2)
+  while NSMaxRange(editor.lastViewport) < editor.content.length && Date() < until {
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+  }
+  require(NSMaxRange(editor.lastViewport) == editor.content.length, "idle style coverage")
+  require(editor.revision == revision && editor.selectedRange() == caret && editor.previewing)
+  require(editor.visibleRect.minY == 0 && !reader.isDocumentEdited)
+  editor.scroll(NSPoint(x: 0, y: 9200))
+  editor.refresh()
+  require(editor.lastViewport.location > 0)
+  let timeout = Date(timeIntervalSinceNow: 3)
+  while editor.lastViewport.length < editor.content.length && Date() < timeout {
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+  }
+  require(editor.lastViewport == NSMakeRange(0, editor.content.length), "prepare above jump")
+  require(editor.selectedRange() == caret && editor.previewing && !reader.isDocumentEdited)
+  editor.refresh()
+  editor.toggle()
+  RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+  require(editor.source && !editor.previewing && editor.lastViewport.length < editor.content.length)
+  reader.close()
+}
+checkScrollReuse()
+print("PASS reverse scroll retains styled paragraphs")
+
+func checkReadingOutline() {
+  let reader = MarkDocument()
+  reader.initial = (0..<6).map { n in
+    "# Section \(n)\n" + String(repeating: "中文段落\n", count: 30)
+  }.joined()
+  reader.makeWindowControllers()
+  let editor = reader.editor
+  func waitForPaint(_ interval: Double = 0.06) {
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: interval))
+  }
+  waitForPaint()
+  editor.leaveMarkup(nil)
+  editor.layoutManager!.ensureLayout(for: editor.textContainer!)
+  waitForPaint()
+  let caret = editor.selectedRange()
+  for row in [2, 4, 1, 0] {
+    let lm = editor.layoutManager!
+    let glyph = lm.glyphIndexForCharacter(at: reader.rows[row].heading.offset)
+    let line = lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+    let y = row == 0 ? 0 : line.minY + editor.textContainerOrigin.y - 24
+    editor.scroll(NSPoint(x: 0, y: y))
+    waitForPaint()
+    require(
+      reader.tree.selectedRow == row, "scroll expected \(row), got \(reader.tree.selectedRow)")
+    require(editor.selectedRange() == caret && editor.previewing && editor.outlineTimer == nil)
+  }
+  reader.tree.selectRowIndexes(IndexSet(integer: 5), byExtendingSelection: false)
+  reader.jump()
+  waitForPaint(0.08)
+  editor.scroll(NSPoint(x: 0, y: 160))
+  waitForPaint(0.4)
+  require(
+    editor.outlineTimer == nil && abs(editor.visibleRect.minY - 160) < 1,
+    "outline animation reclaimed manual scroll")
+  require(reader.tree.selectedRow == 0 && editor.previewing)
+  reader.close()
+}
+checkReadingOutline()
+print("PASS viewport outline tracking, preserved caret and interrupted jump")
+
+func checkListAlignment() {
+  let view = Editor(frame: NSMakeRect(0, 0, 360, 520))
+  let sample =
+    "- **旅行计划包含多天行程**，每天都记录出发时间和预计抵达的地点。\n"
+    + "*   **旅行计划包含多条线路**，把每条线路的交通时间和沿途停留时间加起来。\n"
+    + "  + 子项\n"
+  view.load(sample)
+  view.leaveMarkup(nil)
+  let lm = view.layoutManager!
+  for size: CGFloat in [14, 17, 22] {
+    view.size = size
+    view.refresh()
+    lm.ensureLayout(for: view.textContainer!)
+    var markers = [NSRect]()
+    view.decorations(view.bounds) { kind, prefix, box in
+      guard kind == "bullet" else { return }
+      markers.append(box)
+      if markers.count > 2 { return }
+      let first = lm.glyphIndexForCharacter(at: NSMaxRange(prefix) + 2)
+      var run = NSRange()
+      let line = lm.lineFragmentRect(forGlyphAt: first, effectiveRange: &run)
+      let baseline = line.minY + view.textContainerOrigin.y + lm.location(forGlyphAt: first).y
+      let ink = CTLineGetBoundsWithOptions(
+        CTLineCreateWithAttributedString(
+          view.textStorage!.attributedSubstring(from: NSMakeRange(NSMaxRange(prefix) + 2, 4))),
+        .useGlyphPathBounds)
+      require(abs(baseline - ink.midY - box.midY) < 1.5, "bullet vertical alignment")
+      let next = NSMaxRange(run)
+      let second = lm.lineFragmentRect(forGlyphAt: next, effectiveRange: nil)
+      let x = line.minX + lm.location(forGlyphAt: first).x
+      require(abs(second.minX + lm.location(forGlyphAt: next).x - x) < 1, "hanging indent")
+    }
+    require(
+      markers.count == 3 && markers[0].minX == markers[1].minX
+        && markers[2].minX > markers[1].minX, "list indentation")
+    require(view.string == sample)
+  }
+}
+checkListAlignment()
+print("PASS list marker center, wrap and nesting")
+
+func checkQuoteRule() {
+  let view = Editor(frame: NSMakeRect(0, 0, 740, 1200))
+  let quote = "> **⚠️ 行程统计** " + String(repeating: "按日期累计沿途停留时间，", count: 10)
+  view.load(quote + "\n普通段落\n")
+  view.leaveMarkup(nil)
+  let lm = view.layoutManager!
+  let tc = view.textContainer!
+  for width: CGFloat in [740, 360, 600] {
+    view.setFrameSize(NSSize(width: width, height: 1200))
+    view.refresh()
+    lm.ensureLayout(for: tc)
+    func fragment(_ offset: Int) -> NSRect {
+      lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: offset), effectiveRange: nil)
+        .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+    }
+    let first = fragment(0)
+    let last = fragment(quote.utf16.count - 1)
+    let next = fragment(quote.utf16.count + 1)
+    require(last.minY > first.maxY)
+    var bars = [NSRect]()
+    view.decorations(view.bounds) { kind, _, box in if kind == "quote" { bars.append(box) } }
+    require(
+      bars.count == 1 && bars[0].minY == first.minY && bars[0].maxY == last.maxY
+        && bars[0].maxY <= next.minY, "whole quote height")
+    bars.removeAll()
+    view.decorations(last.insetBy(dx: 0, dy: 3)) { kind, _, box in
+      if kind == "quote" { bars.append(box) }
+    }
+    require(bars.count == 1 && bars[0].maxY == last.maxY, "quote continuation repaint")
+  }
+}
+checkQuoteRule()
+print("PASS full quote rule, resizing and continuation repaint")
+
+func checkReaderTransition() {
+  let doc = MarkDocument()
+  let value = "# 文档\n## 收起\n内容\n## 阅读\n" + String(repeating: "测试 **重点** 和 `code`\n", count: 90)
+  doc.initial = value
+  doc.makeWindowControllers()
+  let editor = doc.editor
+  editor.leaveMarkup(nil)
+  let title = editor.index.outline[1]
+  editor.toggleHeading(title)
+  editor.layoutManager!.ensureLayout(for: editor.textContainer!)
+  RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.09))
+  editor.scroll(NSPoint(x: 0, y: 460))
+  RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+  let original = editor.visibleRect.origin
+  let selection = doc.tree.selectedRow
+  let position = (value as NSString).range(
+    of: "重点", options: [],
+    range: NSMakeRange(260, (value as NSString).length - 260)
+  ).location
+  editor.setSelectedRange(NSMakeRange(position, 0))
+  require(!editor.previewing && editor.folded.contains(title.offset))
+  editor.leaveMarkup(nil)
+  RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+  require(
+    editor.previewing && editor.visibleRect.origin == original && doc.tree.selectedRow == selection)
+  require(editor.folded.contains(title.offset) && editor.string == value)
+  doc.close()
+}
+checkReaderTransition()
+print("PASS reading/editing round trip preserves folds, outline, viewport and source")
+
+func checkReadingInvalidation() {
+  let doc = MarkDocument()
+  doc.initial = "- 任务\n普通段落\n"
+  doc.makeWindowControllers()
+  let view = doc.editor
+  view.leaveMarkup(nil)
+  RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+  require(view.window?.isVisible == false)
+  func snapshot() -> Data {
+    view.layoutManager!.ensureLayout(for: view.textContainer!)
+    let area = NSMakeRect(0, 0, 360, 120)
+    let rep = view.bitmapImageRepForCachingDisplay(in: area)!
+    view.cacheDisplay(in: area, to: rep)
+    return rep.representation(using: .png, properties: [:])!
+  }
+  let list = snapshot()
+  require(snapshot() == list, "cached list changed")
+  view.replace(NSMakeRange(0, 1), ">")
+  view.leaveMarkup(nil)
+  let quote = snapshot()
+  require(quote != list, "stale list after editing")
+  view.refresh()
+  require(snapshot() == quote, "incremental rendering differs from fresh layout")
+  doc.close()
+}
+checkReadingInvalidation()
+print("PASS cached list to quote matches fresh layout")
+
+func checkInlineInk() {
+  let view = Editor(frame: NSMakeRect(0, 0, 820, 600))
+  view.load("在编辑器中调用 `export_document_pdf()`。它先将当前文档复制到临时目录。\n")
+  view.leaveMarkup(nil)
+  let ink = view.content.range(of: "export_document_pdf()")
+  let lm = view.layoutManager!
+  for width: CGFloat in [820, 350, 540] {
+    view.setFrameSize(NSSize(width: width, height: 600))
+    view.refresh()
+    lm.ensureLayout(for: view.textContainer!)
+    var boxes = [NSRect]()
+    view.backgroundBoxes(in: view.bounds, inline: { boxes.append($0) }, code: { _ in })
+    for i in ink.location..<NSMaxRange(ink) {
+      let glyph = lm.glyphIndexForCharacter(at: i)
+      let line = lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+      let point = lm.location(forGlyphAt: glyph)
+      let baseline = line.minY + view.textContainerOrigin.y + point.y
+      let x = line.minX + view.textContainerOrigin.x + point.x
+      let font = view.textStorage!.attribute(.font, at: i, effectiveRange: nil) as! NSFont
+      require(
+        boxes.contains {
+          x >= $0.minX && x < $0.maxX && $0.minY <= baseline - font.ascender
+            && $0.maxY >= baseline - font.descender
+        }, "inline highlight must cover visible glyphs")
+    }
+    require(
+      view.textStorage!.attribute(.inlineCode, at: ink.location - 1, effectiveRange: nil) == nil)
+  }
+}
+checkInlineInk()
+print("PASS inline backgrounds follow visible glyphs across line wraps")
+
+func checkPageClicks() {
+  let document = MarkDocument()
+  document.initial = "# 标题\n- [ ] 待办事项\n普通文字内容\n"
+  document.makeWindowControllers()
+  document.editor.leaveMarkup(nil)
+  document.showPage()
+  let page = document.page
+  require(page.window?.isVisible == false)
+  func event(_ p: NSPoint, _ type: NSEvent.EventType = .leftMouseDown) -> NSEvent {
+    NSEvent.mouseEvent(
+      with: type, location: page.convert(p, to: nil), modifierFlags: [], timestamp: 0,
+      windowNumber: page.window!.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+      pressure: 1)!
+  }
+  let box = page.rows[2].box
+  page.mouseDown(with: event(CGPoint(x: box.minX + 1, y: box.minY + 10)))
+  page.mouseDragged(with: event(CGPoint(x: box.minX + 60, y: box.minY + 10), .leftMouseDragged))
+  require(page.selection.length > 0 && page.input == nil && page.shown, "drag in reading mode")
+  let task = page.rows[1].box
+  page.mouseDown(with: event(CGPoint(x: task.minX + 8, y: task.midY)))
+  require(page.rows[1].kind == "done" && page.input == nil, "single-click checkbox")
+  let triangle = page.rows[0].control
+  page.mouseDown(with: event(CGPoint(x: triangle.midX, y: triangle.midY)))
+  require(document.editor.folded.contains(0) && page.input == nil, "single-click fold")
+  document.close()
+}
+checkPageClicks()
+print("PASS reading selection, task and fold controls")

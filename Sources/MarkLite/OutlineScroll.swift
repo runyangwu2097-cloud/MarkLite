@@ -34,13 +34,21 @@ extension Editor {
       position(self, 1)
       return
     }
+    var expectedY = visibleRect.minY
     let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
       guard let self else {
         timer.invalidate()
         return
       }
+      // A scrollbar drag or keyboard scroll can bypass Editor.scrollWheel.
+      guard abs(self.visibleRect.minY - expectedY) < 1 else {
+        self.stopOutlineScroll()
+        self.viewportDidPaint?()
+        return
+      }
       let elapsed = ProcessInfo.processInfo.systemUptime - began
       position(self, min(1, elapsed / 0.28))
+      expectedY = self.visibleRect.minY
       if elapsed >= 0.31 { self.stopOutlineScroll() }
     }
     outlineTimer = timer

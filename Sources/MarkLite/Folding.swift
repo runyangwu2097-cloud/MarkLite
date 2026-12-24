@@ -17,7 +17,9 @@ extension Editor {
       && event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty && !source
       && !composing && enclosingScrollView?.isFindBarVisible != true
     {
+      let position = readingAnchor()
       leaveMarkup(nil)
+      page?.owner?.showPage(position: position)
       return
     }
     super.keyDown(with: event)
@@ -26,6 +28,7 @@ extension Editor {
     guard !source, !composing, !previewing else { return }
     previewing = true
     redrawFocus()
+    reader.prepare(self)
   }
   func redrawFocus() {
     let r = selectedRange()
@@ -33,8 +36,32 @@ extension Editor {
       refresh()
       return
     }
-    dirty = content.lineRange(for: r)
+    let paragraph = content.lineRange(for: r)
+    // Revealing or concealing an offscreen paragraph can alter its height.
+    let origin = visibleRect.origin
+    var anchor: (Int, CGFloat)?
+    if origin.y > textContainerOrigin.y, let lm = layoutManager, let tc = textContainer {
+      let strip = NSMakeRect(0, origin.y - textContainerOrigin.y, tc.containerSize.width, 1)
+      let glyphs = lm.glyphRange(forBoundingRectWithoutAdditionalLayout: strip, in: tc)
+      if glyphs.length > 0, glyphs.location != NSNotFound {
+        let index = lm.characterIndexForGlyph(at: glyphs.location)
+        if NSMaxRange(paragraph) <= index {
+          let line = lm.lineFragmentRect(
+            forGlyphAt: glyphs.location, effectiveRange: nil,
+            withoutAdditionalLayout: true)
+          if !line.isEmpty { anchor = (index, line.minY - origin.y) }
+        }
+      }
+    }
+    dirty = paragraph
     paint()
+    if let (index, gap) = anchor, let lm = layoutManager, index < content.length {
+      let line = lm.lineFragmentRect(
+        forGlyphAt: lm.glyphIndexForCharacter(at: index),
+        effectiveRange: nil)
+      let y = max(0, line.minY - gap)
+      if abs(visibleRect.minY - y) >= 1 { scroll(NSPoint(x: origin.x, y: y)) }
+    }
   }
   func section(_ h: Heading) -> NSRange {
     let start = NSMaxRange(content.lineRange(for: NSMakeRange(h.offset, 0)))

@@ -10,10 +10,26 @@ final class TableCells: NSObject {
   let widths: [CGFloat]
   let height: CGFloat
   static let inline = try! NSRegularExpression(pattern: #"`[^`]+`|\*\*[^*]+\*\*"#)
+  private static let breaks = try! NSRegularExpression(
+    pattern: #"(`[^`]+`)|(?<!\\)<br[ \t]*/?>"#, options: .caseInsensitive)
+
+  // Only normalize display text. Code spans and the source row stay literal.
+  private static func displayText(_ raw: String) -> String {
+    guard raw.contains("<") else { return raw }
+    let result = NSMutableString(string: raw)
+    for match in breaks.matches(in: raw, range: NSMakeRange(0, result.length)).reversed()
+    where match.range(at: 1).location == NSNotFound {
+      result.replaceCharacters(in: match.range, with: "\n")
+    }
+    return result as String
+  }
+
   private struct Line {
     let text: CTLine
     let x: CGFloat
     let baseline: CGFloat
+    let top: CGFloat
+    let bottom: CGFloat
   }
   private var layouts = [[Line]]()
   static func parts(_ row: String) -> [String] {
@@ -45,7 +61,8 @@ final class TableCells: NSObject {
     let font = NSFont.systemFont(ofSize: pointSize - 2, weight: header ? .semibold : .regular)
     var h: CGFloat = pointSize + 16
     var result = [NSAttributedString]()
-    for (i, text) in cells.enumerated() {
+    for (i, raw) in cells.enumerated() {
+      let text = Self.displayText(raw)
       let p = NSMutableParagraphStyle()
       p.lineSpacing = 5
       p.lineBreakMode = .byWordWrapping
@@ -62,7 +79,7 @@ final class TableCells: NSObject {
         let f =
           code
           ? NSFont.monospacedSystemFont(ofSize: pointSize - 3, weight: .regular)
-          : NSFont.boldSystemFont(ofSize: pointSize - 2)
+          : NSFont.systemFont(ofSize: pointSize - 2, weight: .semibold)
         value.replaceCharacters(
           in: r,
           with: NSAttributedString(
@@ -93,8 +110,9 @@ final class TableCells: NSObject {
         let ink = bounds.isNull ? CGRect.zero : bounds
         let baseline = bottom + ceil(max(ascent, ink.maxY))
         let x = CTLineGetPenOffsetForFlush(line, flush, available)
-        lines.append(Line(text: line, x: x, baseline: baseline))
-        bottom = baseline + ceil(max(descent, -ink.minY)) + p.lineSpacing
+        let endY = baseline + ceil(max(descent, -ink.minY))
+        lines.append(Line(text: line, x: x, baseline: baseline, top: bottom, bottom: endY))
+        bottom = endY + p.lineSpacing
         start += count
       }
       layouts.append(lines)
@@ -115,12 +133,22 @@ final class TableCells: NSObject {
       Reading.ink.withAlphaComponent(0.13).setStroke()
       NSBezierPath(rect: rect).stroke()
       guard let context = NSGraphicsContext.current?.cgContext else { return }
+      let clip = context.boundingBoxOfClipPath.insetBy(dx: -1, dy: -1)
+      let y = rect.minY + 10
+      let lines = layouts[i]
+      var first = 0
+      var end = lines.count
+      while first < end {
+        let mid = (first + end) / 2
+        if y + lines[mid].bottom < clip.minY { first = mid + 1 } else { end = mid }
+      }
       context.saveGState()
       let matrix = context.textMatrix
       context.textMatrix = .identity
       context.translateBy(x: rect.minX + 8, y: rect.minY + 10)
       context.scaleBy(x: 1, y: -1)
-      for line in layouts[i] {
+      for line in lines.dropFirst(first) {
+        if y + line.top > clip.maxY { break }
         let position = CGPoint(x: line.x, y: -line.baseline)
         let device = context.convertToDeviceSpace(position)
         context.textPosition = context.convertToUserSpace(

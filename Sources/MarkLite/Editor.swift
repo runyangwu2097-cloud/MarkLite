@@ -1,11 +1,28 @@
 import AppKit
 
 final class Editor: NSTextView, NSTextStorageDelegate {
+  weak var page: PageView?
   var index = Index()
   let images = Images()
-  var outlineTimer:Timer?
+  let reader = ReadingRenderer()
+  #if INTEGRATION
+    var readerStats: (builds: Int, hits: Int) { (reader.builds, reader.hits) }
+  #endif
+  var outlineTimer: Timer?
   var source = false
-  var previewing = false
+  var previewing = false {
+    didSet {
+      guard oldValue != previewing else { return }
+      // Keep reading coordinates stable, but let the native editor lay out
+      // only the affected paragraphs during cursor movement and typing.
+      layoutManager?.allowsNonContiguousLayout = !previewing || content.length > 100_000
+      insertionPointColor = previewing ? .clear : Reading.accent
+      updateInsertionPointStateAndRestartTimer(!previewing)
+    }
+  }
+  override var shouldDrawInsertionPoint: Bool {
+    !previewing && super.shouldDrawInsertionPoint
+  }
   var folded = Set<Int>()
   var hiddenSections = [NSRange]()
   var size: CGFloat = 17
@@ -16,8 +33,9 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   private var inputDepth = 0
   private var foldsChanged = false
   private var pendingChange = false
-  var composing: Bool { inputDepth > 0 || hasMarkedText() }
+  var composing: Bool { inputDepth > 0 || hasMarkedText() || page?.input?.marked == true }
   private(set) var revision: UInt = 0
+  var viewportDidPaint: (() -> Void)?
   private var scrollPaintPending = false
   func requestViewportPaint() {
     guard !scrollPaintPending else { return }
@@ -26,10 +44,56 @@ final class Editor: NSTextView, NSTextStorageDelegate {
       guard let self else { return }
       self.scrollPaintPending = false
       self.paint()
+      self.viewportDidPaint?()
+    }
+  }
+  private var preparationPending = false
+  // Keep the first screen synchronous. Fill the contiguous styled range in
+  // short idle slices, yielding to input and on-demand layout between slices.
+  private var canPrepare: Bool {
+    page?.shown != true && !source && !composing && hiddenSections.isEmpty && window != nil
+      && (6001...100_000).contains(content.length) && lastViewport.length > 0
+      && lastViewport.length < content.length
+  }
+  private func schedulePreparation() {
+    guard !preparationPending, canPrepare else { return }
+    preparationPending = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.003) { [weak self] in
+      guard let self else { return }
+      self.preparationPending = false
+      guard self.canPrepare, !self.painting, !self.repaintAll, self.dirty.length == 0,
+        let store = self.textStorage
+      else { return }
+      if self.scrollPaintPending {
+        self.schedulePreparation()
+        return
+      }
+      self.painting = true
+      if self.lastViewport.location > 0 {
+        // After a jump, fill the gap above the viewport before scrolling
+        // exposes it. Work backwards in complete, bounded groups of lines.
+        let end = self.lastViewport.location
+        var start = end
+        for _ in 0..<16 where start > 0 && end - start < 1200 {
+          start = self.content.lineRange(for: NSMakeRange(start - 1, 1)).location
+        }
+        _ = self.applyStyles(NSMakeRange(start, end - start), store, deadline: .infinity)
+        self.lastViewport = NSMakeRange(start, NSMaxRange(self.lastViewport) - start)
+      } else {
+        let start = NSMaxRange(self.lastViewport)
+        let end = self.applyStyles(
+          NSMakeRange(start, store.length - start), store,
+          deadline: ProcessInfo.processInfo.systemUptime + 0.0015)
+        self.lastViewport.length += end - start
+      }
+      self.painting = false
+      self.reader.prepare(self)
+      self.schedulePreparation()
     }
   }
   var repaintAll = true
   var lastViewport = NSRange()
+  private var previewWindow = NSRange()
   var plain: [NSAttributedString.Key: Any] {
     let p = NSMutableParagraphStyle()
     p.lineSpacing = source ? 5 : round(size * 0.42)
@@ -74,6 +138,12 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     folded = []
     hiddenSections = []
     string = value
+    let version = revision
+    images.measure(value) { [weak self] url in
+      guard let self, self.revision == version, !self.source else { return }
+      self.page?.imageChanged(url)
+      self.resizeImages(url)
+    }
     index = Index()
     index.update(content, range: NSMakeRange(0, content.length), delta: content.length)
     // Resolve lazy font fallback once. Otherwise a new edit near the start can
@@ -110,8 +180,10 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     _ storage: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions, range: NSRange,
     changeInLength delta: Int
   ) {
+    reader.invalidate(from: max(0, range.location - 1))
     guard mask.contains(.editedCharacters) else { return }
-    previewing = false
+    // Do not update insertion-point state from didProcessEditing. AppKit
+    // can ask for glyphs before the storage transaction has ended.
     stopOutlineScroll()
     revision &+= 1
     let start = max(0, range.location - 1)
@@ -185,6 +257,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   private func finishInput() {
     guard !composing, pendingChange else { return }
     pendingChange = false
+    previewing = false
     focus = selectedRange()
     if foldsChanged {
       foldsChanged = false
@@ -196,6 +269,7 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     changed?()
   }
   func refresh() {
+    reader.invalidate()
     repaintAll = true
     paint()
   }
@@ -219,12 +293,17 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     if !repaintAll && dirty.length > 0 {
       visible = dirty
     } else if store.length > 6000, let lm = layoutManager, let tc = textContainer {
-      let rect = visibleRect.insetBy(dx: 0, dy: -350).offsetBy(
+      // Lay out a screen ahead so a fast scroll does not expose unstyled lines.
+      let margin = 350 + min(1200, visibleRect.height)
+      let rect = visibleRect.insetBy(dx: 0, dy: -margin).offsetBy(
         dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
       visible = content.lineRange(
         for: lm.characterRange(
           forGlyphRange: lm.glyphRange(forBoundingRect: rect, in: tc), actualGlyphRange: nil))
     }
+    let previousWindow = previewWindow
+    if dirty.length == 0 || repaintAll { previewWindow = visible }
+    var styled = visible
     var work = visible
     if !repaintAll {
       if dirty.length > 0 {
@@ -232,7 +311,15 @@ final class Editor: NSTextView, NSTextStorageDelegate {
       } else {
         // Preserve attributes in the overlap during ordinary forward/backward scrolling.
         let overlap = NSIntersectionRange(lastViewport, visible)
-        if overlap == visible { return }
+        if overlap == visible {
+          if !source && previousWindow != visible {
+            prefetchReturningImages(in: visible, previous: previousWindow, store: store)
+          }
+          return
+        }
+        // Attributes live in textStorage beyond the viewport. Keep the contiguous
+        // styled range across direction changes, but never bridge an unstyled gap.
+        if overlap.length > 0 { styled = NSUnionRange(lastViewport, visible) }
         if overlap.length > 0 && overlap.location == visible.location {
           work = NSMakeRange(NSMaxRange(overlap), NSMaxRange(visible) - NSMaxRange(overlap))
         } else if overlap.length > 0 && NSMaxRange(visible) == NSMaxRange(overlap) {
@@ -240,18 +327,26 @@ final class Editor: NSTextView, NSTextStorageDelegate {
         }
       }
     }
-    if dirty.length == 0 || repaintAll { lastViewport = visible }
+    if dirty.length == 0 || repaintAll { lastViewport = styled }
     dirty = NSRange()
     repaintAll = false
+    _ = applyStyles(work, store)
+    typingAttributes = plain
+    schedulePreparation()
+  }
+  private func applyStyles(_ work: NSRange, _ store: NSTextStorage, deadline: Double? = nil) -> Int
+  {
+    var limit = NSMaxRange(work)
+    var remaining = 48
     let normal = plain
     store.beginEditing()
-    store.setAttributes(normal, range: work)
+    if deadline == nil { store.setAttributes(normal, range: work) }
     if !source {
       // Keep blank Markdown separators smaller than full lines of prose.
       let gap = NSMutableParagraphStyle()
       gap.maximumLineHeight = round(size * 0.86)
       var i = work.location
-      while i < NSMaxRange(work) {
+      while i < limit {
         if let r = hiddenSections.first(where: { NSLocationInRange(i, $0) }) {
           store.setAttributes(Self.foldStyle, range: NSIntersectionRange(r, work))
           i = NSMaxRange(r)
@@ -260,16 +355,22 @@ final class Editor: NSTextView, NSTextStorageDelegate {
         var end = 0
         var body = 0
         content.getLineStart(nil, end: &end, contentsEnd: &body, for: NSMakeRange(i, 0))
+        if deadline != nil { store.setAttributes(normal, range: NSMakeRange(i, end - i)) }
         if (body > i || index.code(i)) && body - i < 16384 {
-          style(NSMakeRange(i, body - i), store)
+          style(NSMakeRange(i, body - i), store, preload: deadline == nil)
         } else if body == i && end > i {
           store.addAttribute(.paragraphStyle, value: gap, range: NSMakeRange(i, end - i))
         }
         i = end
+        if let deadline {
+          remaining -= 1
+          if remaining == 0 || ProcessInfo.processInfo.systemUptime >= deadline { break }
+        }
       }
+      limit = i
     }
     store.endEditing()
-    typingAttributes = normal
+    return limit
   }
   static let tokens = try! NSRegularExpression(
     pattern:

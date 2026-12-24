@@ -52,6 +52,10 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   override var fileURL: URL? {
     didSet {
       editor.images.base = fileURL?.deletingLastPathComponent()
+      if page.shown {
+        page.resetImages()
+        page.schedule()
+      }
       editor.needsDisplay = true
       DispatchQueue.main.async { [weak self] in
         if let self, self.protectionEnabled { self.external.start(self) }
@@ -60,6 +64,8 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   }
   var initial = ""
   let editor = Editor(frame: NSMakeRect(0, 0, 740, 600))
+  let page = PageView()
+  let pageScroll = PageScroll()
   let scroll = NSScrollView()
   let split = NSSplitView()
   let side = NavigationPane()
@@ -78,12 +84,17 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   var stats = ""
   var counter: DispatchWorkItem?
   var observer: NSObjectProtocol?
+  private var liveScrollObserver: NSObjectProtocol?
+  private var followsViewport = false
+  private var lastScrollY: CGFloat = 0
   var pendingDigest: SHA256.Digest?
   override func read(from data: Data, ofType typeName: String) throws {
     initial = try format.decode(data)
     if !windowControllers.isEmpty {
       stopProtection()
+      page.detach()
       editor.load(initial)
+      page.schedule()
       initial = ""
       update()
     }
@@ -214,29 +225,66 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     editor.images.observed = { [weak self] url in self?.external.track(url) }
     external.start(self)
     editor.load(initial)
+    if fileURL != nil && !initial.isEmpty { editor.leaveMarkup(nil) }
     initial = ""
+    if NSApp.delegate is App { page.owner = self }
+    editor.page = page
     editor.delegate = self
     undoManager?.levelsOfUndo = 150
     editor.changed = { [weak self] in
+      if let self, self.page.shown, !self.page.syncing {
+        self.page.detach()
+        self.page.schedule()
+      }
       self?.update()
       self?.scheduleProtection()
+    }
+    editor.viewportDidPaint = { [weak self] in
+      guard let self else { return }
+      let y = self.scroll.contentView.bounds.minY
+      guard !self.page.shown, self.editor.outlineTimer == nil else { return }
+      if y != self.lastScrollY {
+        self.lastScrollY = y
+        self.followsViewport = true
+      }
+      if self.followsViewport { self.markSection(afterLayout: true) }
+    }
+    liveScrollObserver = NotificationCenter.default.addObserver(
+      forName: NSScrollView.willStartLiveScrollNotification, object: scroll, queue: .main
+    ) { [weak self] _ in
+      self?.editor.stopOutlineScroll()
     }
     scroll.contentView.postsBoundsChangedNotifications = true
     observer = NotificationCenter.default.addObserver(
       forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
     ) { [weak self] _ in
-      self?.editor.requestViewportPaint()
+      guard let self else { return }
+      guard !self.page.shown else { return }
+      self.editor.requestViewportPaint()
+      // During momentum scrolling the next event can arrive before the queued
+      // paint. Use existing geometry now and reconcile after layout settles.
+      if self.editor.outlineTimer == nil, !self.editor.painting,
+        self.scroll.contentView.bounds.minY != self.lastScrollY
+      {
+        self.followsViewport = true
+        self.markSection()
+      }
     }
     update()
     w.makeFirstResponder(editor)
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       self.split.setPosition(self.sideWidth, ofDividerAt: 0)
-      self.editor.scroll(.zero)
-      self.editor.refresh()
+      if !self.page.shown {
+        self.editor.scroll(.zero)
+        self.editor.refresh()
+      }
     }
   }
   override func close() {
+    page.cancelMotion()
+    page.detach()
+    page.owner = nil
     external.stop()
     protectionEnabled = false
     statsTicket &+= 1
@@ -244,6 +292,8 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     editor.stopOutlineScroll()
     editor.images.purge()
     counter?.cancel()
+    editor.viewportDidPaint = nil
+    if let liveScrollObserver { NotificationCenter.default.removeObserver(liveScrollObserver) }
     if let observer { NotificationCenter.default.removeObserver(observer) }
     super.close()
   }
@@ -256,7 +306,9 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       body.frame = bounds
       return
     }
-    let width = sideWidth
+    // Fractional device pixels can make TextKit and the scroll view repeatedly resize each other.
+    let scale = splitView.window?.backingScaleFactor ?? 1
+    let width = (sideWidth * scale).rounded() / scale
     side.frame = NSMakeRect(0, 0, width, bounds.height)
     let x = width + splitView.dividerThickness
     body.frame = NSMakeRect(x, 0, max(0, bounds.width - x), bounds.height)
@@ -285,7 +337,14 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     if !side.isHidden { split.setPosition(sideWidth, ofDividerAt: 0) }
   }
   @objc func switchMode() {
+    guard !editor.composing else { return }
+    if page.shown { page.fullEditor(page.selection) }
+    let position = editor.readingAnchor()
     editor.toggle()
+    if !editor.source {
+      editor.leaveMarkup(nil)
+      showPage(position: position)
+    }
     mode.selectedSegment = editor.source ? 1 : 0
     showStatus()
   }
@@ -370,6 +429,11 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       guard tree.selectedRow < current.count else { return }
       guard !editor.composing else { return }
       editor.window?.makeFirstResponder(tree)
+      followsViewport = false
+      if page.shown {
+        page.jump(to: current[tree.selectedRow].offset)
+        return
+      }
       editor.readHeading(at: current[tree.selectedRow].offset)
     } else if let node = item as? Node {
       if node.folder {
@@ -387,16 +451,47 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       }
     }
   }
-  func markSection() {
+  func markSection(afterLayout: Bool = false) {
     guard tabs.selectedSegment == 1, !editor.composing else { return }
-    let caret = editor.selectedRange().location
+    if page.shown {
+      page.moved()
+      return
+    }
+    var caret = editor.selectedRange().location
+    if followsViewport, let lm = editor.layoutManager, let tc = editor.textContainer {
+      let rect = editor.visibleRect
+      // Sample just below the heading landing margin without moving the caret.
+      if rect.minY <= 1 {
+        caret = 0
+      } else if rect.maxY >= editor.bounds.maxY - 1 {
+        caret = editor.content.length
+      } else {
+        let y = max(0, rect.minY + 32 - editor.textContainerOrigin.y)
+        let strip = NSMakeRect(0, y, tc.containerSize.width, 1)
+        let glyphs =
+          afterLayout
+          ? lm.glyphRange(forBoundingRect: strip, in: tc)
+          : lm.glyphRange(forBoundingRectWithoutAdditionalLayout: strip, in: tc)
+        guard glyphs.length > 0, glyphs.location != NSNotFound else { return }
+        caret = lm.characterIndexForGlyph(at: glyphs.location)
+      }
+    }
+    markPageSection(caret)
+  }
+  func markPageSection(_ caret: Int) {
+    guard tabs.selectedSegment == 1 else { return }
     var lo = 0
     var hi = rows.count
     while lo < hi {
       let mid = (lo + hi) / 2
       if rows[mid].heading.offset <= caret { lo = mid + 1 } else { hi = mid }
     }
-    let row = lo - 1
+    var row = lo - 1
+    while row >= 0
+      && editor.hiddenSections.contains(where: {
+        NSLocationInRange(rows[row].heading.offset, $0)
+      })
+    { row -= 1 }
     guard row != tree.selectedRow, row < tree.numberOfRows else { return }
     if row < 0 {
       tree.deselectAll(nil)
@@ -447,6 +542,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
         DispatchQueue.main.async { [weak self] in
           guard let self, self.statsTicket == ticket else { return }
           self.external.syncReferences(images)
+          if ticket == 1 { self.editor.prepareDiagrams(images) }
           self.stats = result
           self.showStatus()
         }
@@ -458,7 +554,12 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   }
   func textViewDidChangeSelection(_ notification: Notification) {
     guard !editor.composing else { return }
+    if page.shown {
+      showStatus()
+      return
+    }
     editor.focusChanged()
+    followsViewport = false
     markSection()
     showStatus()
   }

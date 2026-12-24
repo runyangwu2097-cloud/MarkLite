@@ -157,6 +157,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if sender.tag == 10 && doc == nil { docs.newDocument(nil) }
     guard let d = doc else { return }
     let e = d.editor
+    if d.page.shown && ((0...9).contains(sender.tag) || sender.tag == 16) {
+      guard !e.composing else { return }
+      d.page.fullEditor(d.page.selection)
+    }
     switch sender.tag {
     case 0...6: e.heading(sender.tag)
     case 7: e.wrap("**", "**")
@@ -170,12 +174,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     default:
       e.size = max(12, min(32, e.size + (sender.tag == 13 ? 1 : -1)))
       e.refresh()
+      d.page.schedule()
     }
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
     pressure.setEventHandler { [weak self] in
       for case let d as MarkDocument in self?.docs.documents ?? [] {
         d.editor.images.purge()
+        d.page.resetImages()
         d.editor.needsDisplay = true
         if d.tabs.selectedSegment == 1, let root = d.root { d.root = Node(root.url) }
 

@@ -179,6 +179,7 @@ private final class FileSignal {
         self.changedImages = false
         if images {
           doc.editor.images.purge()
+          doc.page.resetImages()
           doc.editor.needsDisplay = true
           for case let preview as ImagePreview in doc.editor.window?.contentView?.subviews ?? [] {
             preview.reloadImage()
@@ -224,6 +225,7 @@ private final class FileSignal {
         doc.draftFailed = false
         if local != data {
           doc.undoManager?.removeAllActions()
+          doc.page.detach()
           doc.editor.reloadPreservingPosition(text)
           doc.syncOutline()
           doc.update()
