@@ -93,6 +93,26 @@ extension Images {
     }
     let width = max(1, Int((size.width * scale).rounded()))
     let height = max(1, Int((size.height * scale).rounded()))
+    // Supersample only column thumbnails. Keep the intermediate on the
+    // serial decoder queue and cache only the final display pixels.
+    if targetWidth != nil,
+      let result = autoreleasepool(invoking: { () -> CGImage? in
+        guard let large = rasterize(image, width: width * 2, height: height * 2),
+          let output = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        output.interpolationQuality = .high
+        output.draw(large, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return output.makeImage()
+      })
+    {
+      return result
+    }
+    return rasterize(image, width: width, height: height)
+  }
+  private static func rasterize(_ image: NSImage, width: Int, height: Int) -> CGImage? {
     guard
       let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
@@ -104,54 +124,12 @@ extension Images {
     NSGraphicsContext.current = context
     context.imageInterpolation = .high
     context.shouldAntialias = true
-    image.draw(in: NSMakeRect(0, 0, CGFloat(width), CGFloat(height)))
-    if targetWidth != nil {
-      context.cgContext.flush()
-      enhanceDiagramEdges(rep)
+    // Drawing the SVG representation directly avoids an extra NSImage cache
+    // at the supersampled size.
+    let rect = NSMakeRect(0, 0, CGFloat(width), CGFloat(height))
+    if image.representations.first?.draw(in: rect) != true {
+      image.draw(in: rect)
     }
     return rep.cgImage
-  }
-
-  // Only process the generated RGBA thumbnail, never the source or zoom view.
-  // Clamp to the local color range so black text doesn't acquire a white halo.
-  // Two scanlines keep the original neighbors available during in-place writes.
-  private static func enhanceDiagramEdges(_ rep: NSBitmapImageRep) {
-    let width = rep.pixelsWide
-    let height = rep.pixelsHigh
-    let stride = rep.bytesPerRow
-    guard width > 2, height > 2, let data = rep.bitmapData else { return }
-    var above = [UInt8](repeating: 0, count: stride)
-    var current = above
-    above.withUnsafeMutableBufferPointer { $0.baseAddress!.update(from: data, count: stride) }
-    for y in 1..<(height - 1) {
-      let row = data.advanced(by: y * stride)
-      let below = row.advanced(by: stride)
-      current.withUnsafeMutableBufferPointer { $0.baseAddress!.update(from: row, count: stride) }
-      for x in 1..<(width - 1) {
-        let i = x * 4
-        guard current[i + 3] == 255, above[i + 3] == 255, below[i + 3] == 255,
-          current[i - 1] == 255, current[i + 7] == 255
-        else { continue }
-        if current[i] == above[i] && current[i] == below[i] && current[i] == current[i - 4]
-          && current[i] == current[i + 4]
-          && current[i + 1] == above[i + 1] && current[i + 1] == below[i + 1]
-          && current[i + 1] == current[i - 3] && current[i + 1] == current[i + 5]
-          && current[i + 2] == above[i + 2] && current[i + 2] == below[i + 2]
-          && current[i + 2] == current[i - 2] && current[i + 2] == current[i + 6]
-        {
-          continue
-        }
-        for c in i..<(i + 3) {
-          let a = Int(above[c])
-          let b = Int(below[c])
-          let l = Int(current[c - 4])
-          let r = Int(current[c + 4])
-          let v = Int(current[c])
-          let sharpened = v + (4 * v - a - b - l - r) / 5
-          row[c] = UInt8(min(max(v, a, b, l, r), max(min(v, a, b, l, r), sharpened)))
-        }
-      }
-      swap(&above, &current)
-    }
   }
 }

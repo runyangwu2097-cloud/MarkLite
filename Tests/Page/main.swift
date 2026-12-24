@@ -129,11 +129,31 @@ for row in images {
   guard let url = row.image else { fail("missing image") }
   require(e.images.cachedPreview(url, width: row.box.width) != nil, "missing thumbnail")
 }
+// Simulate several late size corrections above an already settled viewport.
+let above = images.filter { $0.box.maxY < page.bounds.height * 0.60 }.prefix(3)
+if !above.isEmpty {
+  for row in above {
+    page.adjust(page.index(offset: row.range.location), row.box.height + 88)
+  }
+  page.resize()
+  page.scroll(CGPoint(x: 0, y: page.bounds.height * 0.65))
+  let pinned = page.anchor()
+  for row in above { page.imageChanged(row.image!) }
+  pump(0.1)
+  let landed = page.anchor()
+  require(pinned.0 == landed.0 && abs(pinned.1 - landed.1) < 1, "image anchor shifted")
+  for row in above {
+    require(page.rows[page.index(offset: row.range.location)].box.height == row.box.height)
+  }
+  print("PASS late image sizes preserve reading anchor")
+}
 // Exercise a rendered paragraph without depending on a specific document.
-guard let sample = page.rows.first(where: {
-  $0.range.length > 24 && $0.kind.isEmpty && !$0.code && $0.heading == nil
-    && $0.lines.contains { !$0.backgrounds.isEmpty }
-}) ?? page.rows.first(where: { $0.range.length > 24 && !$0.lines.isEmpty }) else {
+guard
+  let sample = page.rows.first(where: {
+    $0.range.length > 24 && $0.kind.isEmpty && !$0.code && $0.heading == nil
+      && $0.lines.contains { !$0.backgrounds.isEmpty }
+  }) ?? page.rows.first(where: { $0.range.length > 24 && !$0.lines.isEmpty })
+else {
   fail("expected a paragraph for editing")
 }
 let offset = sample.range.location
@@ -244,13 +264,38 @@ if let svg = images.compactMap({ $0.image }).first(where: { $0.pathExtension.low
   preview.closePreview()
   print("PASS SVG vector preview at 12x")
 }
-if let last = e.index.outline.last {
-  page.jump(to: last.offset)
-  pump(0.45)
-  require(
-    page.input == nil && e.previewing
-      && d.tree.selectedRow == MainActor.assumeIsolated({ measure().0 }),
-    "outline jump left reading mode")
+if d.rows.count >= 4 {
+  // Mirror the outline's selection-before-action sequence. Record intermediate
+  // selections as well as the final position, including rapid retargeting.
+  func choose(_ row: Int, duration: Double) {
+    d.tree.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    let offset = e.index.outline[row].offset
+    d.jump()
+    let end = Date(timeIntervalSinceNow: duration)
+    var seen = Set<Int>()
+    while Date() < end {
+      pump(0.006)
+      seen.insert(d.tree.selectedRow)
+    }
+    if duration >= 0.35 {
+      let y = page.rows[page.index(offset: offset)].box.minY - 24
+      let expected = max(0, min(y, page.bounds.height - page.visibleRect.height))
+      require(abs(page.visibleRect.minY - expected) < 1, "outline missed target")
+    }
+    require(seen == [row], "outline jumped away from \(row) to \(seen.sorted())")
+  }
+  choose(1, duration: 0.35)
+  choose(2, duration: 0.35)
+  choose(d.rows.count - 1, duration: 0.08)
+  choose(d.rows.count / 2, duration: 0.35)
+  choose(d.rows.count - 2, duration: 0.35)
+  choose(d.rows.count - 1, duration: 0.35)
+  require(page.input == nil && e.previewing, "outline jump left reading mode")
+  choose(1, duration: 0.07)
+  page.scroll(CGPoint(x: 0, y: 0))
+  pump(0.32)
+  require(page.visibleRect.minY == 0 && d.tree.selectedRow == 0, "interrupted outline jump")
+  print("PASS outline selection stays fixed through animation and resumes following on scroll")
 }
 page.restore((offset, 32))
 let prior = page.anchor()
@@ -298,3 +343,46 @@ e.reloadPreservingPosition(String(decoding: source, as: UTF8.self))
 require(Data(e.string.utf8) == source)
 d.close()
 print("PASS independent reading and native composition")
+let big = MarkDocument()
+big.initial =
+  "# 性能测试\n" + String(repeating: "普通段落 **中文** 和 `code` 文本\n", count: 10000) + "## 末尾\n正文"
+big.makeWindowControllers()
+big.editor.leaveMarkup(nil)
+big.showPage()
+big.pageScroll.frame = NSMakeRect(0, 31, 1330, 929)
+big.page.rebuild()
+let p = big.page
+require(!p.window!.isVisible)
+var costs = [Double]()
+let fullLayouts = p.layouts
+for _ in 0..<10 {
+  p.edit(at: p.rows[22].range.location)
+  p.input!.insertText("新", replacementRange: NSMakeRange(NSNotFound, 0))
+  let t = now()
+  p.finish()
+  costs.append(now() - t)
+}
+require(p.layouts == fullLayouts, "ordinary edits rebuilt document")
+print("10k finish ms", costs.sorted())
+for i in [8, 9500, 400, 2, 9999] {
+  p.edit(at: p.rows[i].range.location)
+  p.input!.insertText(String(repeating: "中文🍎", count: 60), replacementRange: missing)
+  p.finish()
+}
+require(p.layouts == fullLayouts)
+let fresh = p.compose(width: big.pageScroll.contentSize.width)
+require(fresh.count == p.rows.count)
+for i in fresh.indices {
+  let actual = p.rows[i]
+  require(
+    actual.box == fresh[i].box && actual.range == fresh[i].range
+      && actual.heading == fresh[i].heading && actual.lines.count == fresh[i].lines.count,
+    "incremental layout diverged at \(i)")
+}
+p.edit(at: p.rows[15].range.location)
+p.input!.insertText("## 新标题\n", replacementRange: missing)
+p.finish()
+require(p.layouts > fullLayouts && p.rows[15].heading?.title == "新标题")
+require(!p.window!.isVisible)
+print("PASS 10k local edits match complete composition and structural fallback")
+big.close()

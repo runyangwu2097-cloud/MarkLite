@@ -22,7 +22,7 @@ final class Images {
   private var ratios = [URL: CGFloat]()
   private var failed = Set<URL>()
   fileprivate var generation = 0
-  fileprivate var hasPreviewRoom: Bool {
+  var hasPreviewRoom: Bool {
     recent.count < cache.countLimit
       && recent.reduce(0, { $0 + $1.cost }) < cache.totalCostLimit - 12 * 1024 * 1024
   }

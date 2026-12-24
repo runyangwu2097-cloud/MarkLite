@@ -64,6 +64,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   }
   var initial = ""
   let editor = Editor(frame: NSMakeRect(0, 0, 740, 600))
+  var session: DocumentSession { editor.session }
   let page = PageView()
   let pageScroll = PageScroll()
   let scroll = NSScrollView()
@@ -425,7 +426,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     guard tree.selectedRow < tree.numberOfRows else { return }
     let item = tree.item(atRow: tree.selectedRow)
     if item is Row {
-      let current = editor.index.outline
+      let current = session.index.outline
       guard tree.selectedRow < current.count else { return }
       guard !editor.composing else { return }
       editor.window?.makeFirstResponder(tree)
@@ -502,7 +503,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   }
   func syncOutline() {
     defer { markSection() }
-    let outline = editor.index.outline
+    let outline = session.index.outline
     if rows.count != outline.count {
       rows = outline.map(Row.init)
       if tabs.selectedSegment == 1 { tree.reloadData() }

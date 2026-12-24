@@ -16,7 +16,8 @@ final class PageScroll: NSScrollView {
 final class PageView: NSView {
   weak var owner: MarkDocument?
   var editor: Editor { owner!.editor }
-  var rows = [PageRow]()
+  var session: DocumentSession { owner!.session }
+  var rows = PageRows()
   var cache = [RowKey: PageRow]()
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
@@ -29,6 +30,10 @@ final class PageView: NSView {
   private var changing = false
   private var pending = false
   private var motion: Timer?
+  // Keep the requested heading selected even when several final headings
+  // share the same clamped scroll position.
+  private var targetHeading: Int?
+  private var expectedY: CGFloat?
   private var loadedWidth: CGFloat = 0
   var originalHeight: CGFloat = 0
   var revision: UInt = 0
@@ -37,7 +42,9 @@ final class PageView: NSView {
     didSet { if oldValue != readingSelection { needsDisplay = true } }
   }
   private var selectionStart: Int?
-  private var imageRows = [Int]()
+  private var imageRows = PageImages()
+  private var changedImages = Set<URL>()
+  private var motionStart: CGFloat = 0
   private var waiting = Set<URL>()
   private(set) var layouts = 0
   override var isFlipped: Bool { true }
@@ -75,7 +82,7 @@ final class PageView: NSView {
     guard shown, !pending, !changing else { return }
     pending = true
     DispatchQueue.main.async { [weak self] in
-      guard let self else { return }
+      guard let self, self.pending else { return }
       self.pending = false
       if self.shown, self.owner != nil, !self.editor.composing { self.rebuild() }
     }
@@ -87,20 +94,24 @@ final class PageView: NSView {
       finish()
       return
     }
+    // A synchronous rebuild also satisfies any queued width/appearance update.
+    pending = false
     changing = true
     let old = point ?? anchor()
     let width = max(100, scroll.contentSize.width)
     loadedWidth = width
     let offset = active.map { rows[$0].range.location }
-    if revision != editor.revision {
+    if revision != session.revision {
+      if expectedY != nil { cancelMotion() }
       readingSelection = nil
       selectionStart = nil
       dragStart = nil
     }
-    rows = compose(width: width)
+    rows = PageRows(compose(width: width))
+    input?.localRevision = nil
     layouts += 1
-    revision = editor.revision
-    imageRows = rows.indices.filter { rows[$0].image != nil }
+    revision = session.revision
+    imageRows = PageImages(rows)
     if let offset, let input {
       active = index(offset: offset)
       originalHeight = rows[active!].box.height
@@ -122,7 +133,7 @@ final class PageView: NSView {
   }
   func moved() {
     guard !changing, shown, owner != nil, !rows.isEmpty else { return }
-    if let scroll = enclosingScrollView, abs(scroll.contentSize.width - loadedWidth) > 0.5 {
+    if let scroll = enclosingScrollView, abs(max(100, scroll.contentSize.width) - loadedWidth) > 0.5 {
       schedule()
       return
     }
@@ -132,53 +143,77 @@ final class PageView: NSView {
       rect.minY <= 1
       ? 0
       : rect.maxY >= bounds.maxY - 1
-        ? editor.content.length : rows[index(at: rect.minY + 32)].range.location
-    owner?.markPageSection(n)
-    let margin = rect.insetBy(dx: 0, dy: -rect.height * 1.5)
-    for i in imageRows where rows[i].box.intersects(margin) { request(rows[i]) }
+        ? session.content.length : rows[index(at: rect.minY + 32)].range.location
+    if let expectedY, abs(rect.minY - expectedY) > 0.5 { cancelMotion() }
+    owner?.markPageSection(targetHeading ?? n)
+    prefetch(rect)
+  }
+  private func prefetch(_ rect: CGRect) {
+    for i in imageRows.nearby(rect, in: rows) {
+      // Don't fill the serial decoder queue with speculative work during a fling.
+      if waiting.count >= 2 && !rows[i].box.intersects(rect) { break }
+      request(rows[i])
+    }
   }
   func request(_ row: PageRow) {
-    guard let url = row.image, !waiting.contains(url), !editor.images.hasFailed(url),
-      editor.images.cachedPreview(url, width: row.box.width) == nil
+    guard let url = row.image, !waiting.contains(url), !session.images.hasFailed(url),
+      session.images.cachedPreview(url, width: row.box.width) == nil
     else { return }
     waiting.insert(url)
-    _ = editor.images.preview(url, width: row.box.width) { [weak self] in
+    _ = session.images.preview(url, width: row.box.width) { [weak self] in
       self?.imageChanged(url)
     }
   }
   func imageChanged(_ url: URL) {
     waiting.remove(url)
-    guard owner != nil, shown, !changing else { return }
+    guard owner != nil, shown else { return }
+    let schedule = changedImages.isEmpty
+    changedImages.insert(url)
+    if schedule {
+      DispatchQueue.main.async { [weak self] in self?.applyImageChanges() }
+    }
+  }
+
+  private func applyImageChanges() {
+    let urls = changedImages
+    changedImages.removeAll(keepingCapacity: true)
+    guard owner != nil, shown, !urls.isEmpty else { return }
     changing = true
     let old = anchor()
+    let top = visibleRect.minY
     var changed = false
-    for i in imageRows where rows[i].image == url && i != active {
-      let box = rows[i].box
-      let height = editor.images.height(for: url, width: box.width)
-      if abs(height - box.height) > 1 {
-        adjust(i, height)
-        changed = true
+    for url in urls {
+      for i in imageRows[url] where i != active {
+        let box = rows[i].box
+        let height = session.images.height(for: url, width: box.width)
+        if abs(height - box.height) > 1 {
+          adjust(i, height)
+          changed = true
+        }
+        if box.intersects(visibleRect) { setNeedsDisplay(box) }
       }
-      setNeedsDisplay(rows[i].box)
     }
     if changed {
       resize()
       restore(old)
+      // A compensated scroll is internal, not a user interrupt.
+      if expectedY != nil {
+        motionStart += visibleRect.minY - top
+        expectedY = visibleRect.minY
+      }
       needsDisplay = true
     }
     changing = false
-    if changed { moved() }
+    if changed { moved() } else if session.images.hasPreviewRoom { prefetch(visibleRect) }
   }
   func resetImages() {
+    changedImages.removeAll()
     waiting.removeAll()
     needsDisplay = true
     moved()
   }
   func adjust(_ i: Int, _ height: CGFloat) {
-    let delta = height - rows[i].box.height
-    guard delta != 0 else { return }
-    rows[i].box.size.height = height
-    for j in (i + 1)..<rows.count { rows[j].box.origin.y += delta }
+    rows.resize(i, height: height)
     if let active { input?.frame.origin = rows[active].box.origin }
   }
   override func draw(_ dirtyRect: NSRect) {
@@ -190,11 +225,11 @@ final class PageView: NSView {
     for i in index(at: dirtyRect.minY)...index(at: dirtyRect.maxY) where i != active {
       let row = rows[i]
       if row.kind == "image" {
-        if let url = row.image, let image = editor.images.cachedPreview(url, width: row.box.width) {
+        if let url = row.image, let image = session.images.cachedPreview(url, width: row.box.width) {
           editor.drawPreview(image, in: row.box)
         } else {
           request(row)
-          let error = row.image.map { editor.images.hasFailed($0) } ?? true
+          let error = row.image.map { session.images.hasFailed($0) } ?? true
           ((error ? tr("Click to retry", "图片无法读取，点击重试") : tr("Loading…", "正在加载…")) as NSString)
             .draw(
               at: row.box.origin, withAttributes: [.foregroundColor: NSColor.secondaryLabelColor])
@@ -208,36 +243,52 @@ final class PageView: NSView {
   func cancelMotion() {
     motion?.invalidate()
     motion = nil
+    targetHeading = nil
+    expectedY = nil
+  }
+  private func advance(to offset: Int, from start: CGFloat, progress: CGFloat) {
+    // The target may move while an image above it finishes loading.
+    let destination = max(0, rows[index(offset: offset)].box.minY - 24)
+    expectedY = nil
+    scroll(CGPoint(x: 0, y: start + (destination - start) * progress))
+    expectedY = visibleRect.minY
   }
   func jump(to offset: Int) {
-    guard !editor.composing else { return }
-    finish()
-    cancelMotion()
-    editor.setSelectedRange(NSMakeRange(min(offset, editor.content.length), 0))
-    editor.revealSelection()
-    editor.leaveMarkup(nil)
-    if !rows.contains(where: { $0.range.location == offset }) { rebuild() }
-    let from = visibleRect.minY
-    let start = ProcessInfo.processInfo.systemUptime
-    let to = max(0, rows[index(offset: offset)].box.minY - 24)
-    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-      scroll(CGPoint(x: 0, y: to))
+    guard !editor.composing, !rows.isEmpty, offset >= 0, offset < session.content.length else {
       return
     }
+    cancelMotion()
+    targetHeading = offset
+    finish(navigating: true)
+    editor.setSelectedRange(NSMakeRange(offset, 0))
+    editor.revealSelection()
+    editor.leaveMarkup(nil)
+    if rows[index(offset: offset)].range.location != offset { rebuild() }
+    owner?.markPageSection(offset)
+    motionStart = visibleRect.minY
+    expectedY = motionStart
+    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+      advance(to: offset, from: motionStart, progress: 1)
+      return
+    }
+    let start = ProcessInfo.processInfo.systemUptime
     let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] timer in
-      guard let self, self.shown else {
+      guard let self, self.shown, self.motion === timer else {
         timer.invalidate()
         return
       }
       let t = min(1, (ProcessInfo.processInfo.systemUptime - start) / 0.26)
-      self.scroll(CGPoint(x: 0, y: from + (to - from) * t * t * (3 - 2 * t)))
-      if t >= 1 { self.cancelMotion() }
+      self.advance(to: offset, from: self.motionStart, progress: t * t * (3 - 2 * t))
+      if t >= 1 {
+        timer.invalidate()
+        self.motion = nil
+      }
     }
     motion = timer
     RunLoop.main.add(timer, forMode: .common)
   }
   private func beginEditing(at offset: Int) {
-    guard !editor.composing, offset >= 0, offset <= editor.content.length else { return }
+    guard !editor.composing, offset >= 0, offset <= session.content.length else { return }
     cancelMotion()
     readingSelection = nil
     selectionStart = nil
@@ -251,7 +302,7 @@ final class PageView: NSView {
     let item = menu.addItem(
       withTitle: tr("Edit", "编辑"), action: #selector(editHere(_:)), keyEquivalent: "")
     item.tag = rows[index(at: point.y)].offset(point)
-    item.representedObject = NSNumber(value: editor.revision)
+    item.representedObject = NSNumber(value: session.revision)
     item.target = self
     if let selection = readingSelection, selection.length > 0 {
       menu.addItem(withTitle: tr("Copy", "复制"), action: #selector(copy(_:)), keyEquivalent: "")
@@ -260,7 +311,7 @@ final class PageView: NSView {
     return menu
   }
   @objc func editHere(_ item: NSMenuItem) {
-    guard (item.representedObject as? NSNumber)?.uintValue == editor.revision else { return }
+    guard (item.representedObject as? NSNumber)?.uintValue == session.revision else { return }
     beginEditing(at: item.tag)
   }
   override func mouseDown(with event: NSEvent) {
@@ -284,8 +335,8 @@ final class PageView: NSView {
       return
     }
     if row.kind == "image", let url = row.image {
-      if editor.images.hasFailed(url) {
-        editor.images.retry(url)
+      if session.images.hasFailed(url) {
+        session.images.retry(url)
         request(row)
       }
       if event.clickCount == 2, let host = window?.contentView {
@@ -302,11 +353,11 @@ final class PageView: NSView {
     }
     if event.clickCount >= 2 {
       let range = rows[index(offset: offset)].range
-      guard range.length > 0, NSMaxRange(range) <= editor.content.length else { return }
+      guard range.length > 0, NSMaxRange(range) <= session.content.length else { return }
       if event.clickCount >= 3 {
         readingSelection = range
       } else if !row.lines.isEmpty {
-        let text = editor.content.substring(with: range)
+        let text = session.content.substring(with: range)
         let index = min(range.length - 1, max(0, row.offset(p, character: true) - range.location))
         let start = (text as NSString).rangeOfComposedCharacterSequence(at: index).location
         let word = NSAttributedString(string: text).doubleClick(at: start)
@@ -327,11 +378,11 @@ final class PageView: NSView {
     readingSelection = NSMakeRange(min(start, end), abs(start - end))
   }
   @objc func copy(_ sender: Any?) {
-    guard let r = readingSelection, r.length > 0, NSMaxRange(r) <= editor.content.length else {
+    guard let r = readingSelection, r.length > 0, NSMaxRange(r) <= session.content.length else {
       return
     }
     NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(editor.content.substring(with: r), forType: .string)
+    NSPasteboard.general.setString(session.content.substring(with: r), forType: .string)
   }
   override func mouseUp(with event: NSEvent) { dragStart = nil }
   @objc func paste(_ sender: Any?) {
@@ -391,5 +442,38 @@ extension MarkDocument {
     scroll.isHidden = true
     page.rebuild(at: position)
     editor.window?.makeFirstResponder(page)
+  }
+}
+
+extension PageView {
+  // Commit only a single physical line. Changes that can affect a table,
+  // folding, a fence, or the number of rows go through normal composition.
+  func reflowParagraph(_ i: Int, anchor: (Int, CGFloat)) -> Bool {
+    guard !changing, !pending, let scroll = enclosingScrollView,
+      loadedWidth == max(100, scroll.contentSize.width), editor.folded.isEmpty
+    else { return false }
+    let old = rows[i]
+    let r = old.range
+    let h = session.index.headingStart(r.location)
+    guard r.length > 0, NSMaxRange(r) <= session.content.length,
+      !session.index.code(r.location),
+      h == session.index.headings.count || session.index.headings[h].offset != r.location
+    else { return false }
+    let raw = session.content.substring(with: r)
+    guard !raw.contains("|"), !raw.contains(where: { $0.isNewline }) else { return false }
+    let row = layoutRow(raw, range: r, box: old.box, heading: nil, code: false)
+    guard row.kind != "image" else { return false }
+    changing = true
+    readingSelection = nil
+    selectionStart = nil
+    dragStart = nil
+    rows.replaceLayout(i, with: row)
+    revision = session.revision
+    resize()
+    restore(anchor)
+    changing = false
+    needsDisplay = true
+    moved()
+    return true
   }
 }

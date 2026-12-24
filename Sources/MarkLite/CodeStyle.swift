@@ -9,8 +9,8 @@ extension Editor {
     pattern:
       #"(#.*)|("(?:\\.|[^"\\])*"|'[^']*')|(\b(?:include|ifeq|ifneq|endif|then|elif|fi|done|for|in|export|override|define|if|else|do|while|case|esac|echo|make|cd|set|exit)\b)|(\$\([^)]+\)|\$\{[^}]+\}|\$\w+|\b\w+(?=\s*[?:+]?=))|\b\d+\b"#
   )
-  func highlight(_ line: NSRange, _ value: String, _ store: NSTextStorage) {
-    guard let opening = index.openingFence(line.location) else { return }
+  func highlight(_ line: NSRange, _ value: String, _ store: NSTextStorage, sourceOffset: Int) {
+    guard let opening = index.openingFence(sourceOffset) else { return }
     let language = content.substring(with: content.lineRange(for: NSMakeRange(opening, 0)))
       .trimmingCharacters(in: CharacterSet(charactersIn: "`~ \r\n\t")).lowercased()
     if ["plaintext", "text", "txt"].contains(language) { return }

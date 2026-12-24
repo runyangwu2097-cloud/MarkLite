@@ -1,17 +1,18 @@
 # MarkLite
 
-[English](README.md) · [使用指南](docs/guide.zh-CN.md) · [更新说明](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.4.6)
+[English](README.md) · [使用指南](docs/guide.zh-CN.md) · [更新说明](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.0)
 
 MarkLite 是一款 macOS 原生 Markdown 编辑器。居中写作，沿大纲阅读长文，双击放大流程图。文档保存在本地，无需账号，可离线使用。
 
-**[下载 MarkLite 0.4.6（Apple 芯片）](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.4.6/MarkLite-0.4.6-arm64.zip)** · [SHA-256 校验文件](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.4.6/MarkLite-0.4.6-arm64.zip.sha256) · [历史版本](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+**[下载 MarkLite 0.5.0（Apple 芯片）](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.0/MarkLite-0.5.0-arm64.zip)** · [SHA-256 校验文件](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.0/MarkLite-0.5.0-arm64.zip.sha256) · [历史版本](https://github.com/runyangwu2097-cloud/MarkLite/releases)
 
 适用于运行 macOS 13 或更高版本的 Apple 芯片 Mac。解压后，将 **MarkLite.app** 拖入「应用程序」。发布包使用临时签名，未经 Apple 公证，首次打开时可能被系统拦截。
 
 ![MarkLite 0.2.8 浅色界面，左侧是章节大纲，正文中有海岛插图和任务清单](docs/v0.2.8/zh-light.png)
 
-## 0.4.6 的阅读与编辑体验
+## 0.5.0 的阅读与编辑体验
 
+- **长文档编辑与滚动**。普通段落修改后只重排当前段落。优先加载屏幕内的图片，并沿滚动方向预加载附近图片。
 - **沿大纲阅读**。点击章节后，页面平滑滚动到标题，键盘焦点留在侧栏，标题保持排版状态。开启系统的「减少动态效果」后会直接跳转。
 - **折叠章节**。点击标题左侧的箭头或按 ⌥⌘L，正文和下级标题会一起收起。按 ⇧⌥⌘L 展开全部。从大纲跳转时，目标所在的章节会自动展开。
 - **原位编辑**。双击选词，三击选中整段。按住 ⌘ 单击、按回车或右键选择「编辑」进入编辑状态。按 Esc 在当前位置继续阅读。按 ⌘/ 切换排版与源码模式。

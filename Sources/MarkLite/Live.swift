@@ -87,10 +87,17 @@ extension Editor {
     }
     p.firstLineHeadIndent = indent
     p.headIndent = indent
-    store.addAttribute(.paragraphStyle, value: p, range: content.lineRange(for: range))
+    store.addAttribute(.paragraphStyle, value: p, range: store.mutableString.lineRange(for: range))
     store.addAttribute(.decoration, value: kind, range: range)
   }
-  func style(_ line: NSRange, _ store: NSTextStorage, preload: Bool, readingWidth: CGFloat? = nil) {
+  func style(
+    _ line: NSRange, _ store: NSTextStorage, preload: Bool, readingWidth: CGFloat? = nil,
+    sourceOffset: Int? = nil
+  ) {
+    // A local layout buffer uses zero-based attribute ranges. Structure still
+    // belongs to the original document, even when the row starts at zero.
+    let content = store.mutableString
+    let source = NSMakeRange(sourceOffset ?? line.location, line.length)
     let inkWidth = readingWidth ?? self.inkWidth
     func touches(_ range: NSRange) -> Bool { readingWidth == nil && self.touches(range) }
     let value = content.substring(with: line)
@@ -98,7 +105,7 @@ extension Editor {
     let accent = Reading.accent
     let mono = NSFont.monospacedSystemFont(ofSize: size - 2, weight: .regular)
     let active = touches(line)
-    if index.code(line.location) {
+    if index.code(source.location) {
       let p = NSMutableParagraphStyle()
       p.lineSpacing = 3
       p.paragraphSpacing = 2
@@ -112,7 +119,7 @@ extension Editor {
         if !active { decorate(store, "fence", line, height: 11) }
         return
       }
-      if !value.isEmpty { highlight(line, value, store) }
+      if !value.isEmpty { highlight(line, value, store, sourceOffset: source.location) }
       return
     }
     if let image = Self.imageLine.firstMatch(in: value, range: local) {
@@ -135,7 +142,7 @@ extension Editor {
       return
     }
     if !active {
-      if let (kind, divider) = tableKind(line, value) {
+      if let (kind, divider) = tableKind(source, value) {
         if kind == "divider" {
           decorate(store, kind, line, height: 2)
           return
@@ -159,7 +166,7 @@ extension Editor {
         let level = content.substring(with: r).filter { $0 == "#" }.count
         base += CGFloat([9, 5, 2, 1, 0, -1][level - 1])
         let p = NSMutableParagraphStyle()
-        p.paragraphSpacingBefore = line.location == 0 ? 0 : (level <= 2 ? 10 : 5)
+        p.paragraphSpacingBefore = source.location == 0 ? 0 : (level <= 2 ? 10 : 5)
         p.paragraphSpacing = level <= 2 ? 6 : 3
         p.lineSpacing = 4
         store.addAttributes(

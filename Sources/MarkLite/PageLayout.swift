@@ -30,8 +30,10 @@ struct PageRow {
   var heading: Heading?
   var code = false
   var indent: CGFloat = 0
+  // Keep the first line's visual center relative to the cached row.
+  private(set) var firstLineCenter: CGFloat = 14
   var control: CGRect {
-    CGRect(x: box.minX - 24, y: box.minY + 2, width: 22, height: 24)
+    CGRect(x: box.minX - 24, y: box.minY + firstLineCenter - 12, width: 22, height: 24)
   }
   func offset(_ p: CGPoint, character: Bool = false) -> Int {
     guard let line = lines.first(where: { $0.bottom >= p.y - box.minY }) ?? lines.last
@@ -68,6 +70,9 @@ struct PageRow {
       CTLineGetTypographicBounds(line, &ascent, &descent, nil)
       let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
       let base = top + ceil(max(ascent, ink.isNull ? 0 : ink.maxY, size * 0.8))
+      if start == 0 {
+        firstLineCenter = base - (ink.isEmpty ? size * 0.35 : ink.midY)
+      }
       let bottom = base + ceil(max(descent, ink.isNull ? 0 : -ink.minY, size * 0.22))
       var fills = [CGRect]()
       var strikes = [CGRect]()
@@ -169,13 +174,36 @@ struct PageRow {
 }
 
 extension PageView {
+  func layoutRow(_ raw: String, range: NSRange, box: CGRect, heading: Heading?, code: Bool)
+    -> PageRow
+  {
+    let e = editor
+    let w = box.width
+    var row = PageRow(range: NSMakeRange(0, range.length), box: box, heading: heading, code: code)
+    let store = NSTextStorage(string: raw, attributes: e.plain)
+    if range.length < 16384 {
+      e.style(row.range, store, preload: false, readingWidth: w, sourceOffset: range.location)
+    }
+    row.kind = store.attribute(.decoration, at: 0, effectiveRange: nil) as? String ?? ""
+    switch row.kind {
+    case "image":
+      row.image = store.attribute(.imageSource, at: 0, effectiveRange: nil) as? URL
+      row.box.size.height = row.image.map { session.images.height(for: $0, width: w) } ?? 70
+    case "header", "row":
+      row.table = store.attribute(.tableCells, at: 0, effectiveRange: nil) as? TableCells
+      row.box.size.height = row.table?.height ?? 30
+    case "divider": row.box.size.height = 2
+    case "rule", "fence": row.box.size.height = 12
+    default: row.typeset(store, size: e.size)
+    }
+    row.range = range
+    return row
+  }
+
   func compose(width: CGFloat) -> [PageRow] {
     let e = editor
-    let text = e.content
-    // This snapshot has no layout manager. Reuse Markdown rules, not the
-    // text view's attributed storage, selection or layout fragments.
-    let store = NSTextStorage(string: e.string, attributes: e.plain)
-    let heads = Dictionary(uniqueKeysWithValues: e.index.outline.map { ($0.offset, $0) })
+    let text = session.content
+    let heads = Dictionary(uniqueKeysWithValues: session.index.outline.map { ($0.offset, $0) })
     let x = max(24, min(52, width * 0.065), (width - 736) / 2) + 5
     let w = max(1, width - 2 * x)
     var y: CGFloat = 42
@@ -197,10 +225,10 @@ extension PageView {
       var row = PageRow(
         range: range, box: CGRect(x: x, y: y, width: w, height: round(e.size * 0.86)))
       row.heading = heads[i]
-      row.code = e.index.code(i)
+      row.code = session.index.code(i)
       if range.length > 0 {
         let raw = text.substring(with: range)
-        let language = e.index.openingFence(i).map {
+        let language = session.index.openingFence(i).map {
           text.substring(with: text.lineRange(for: NSMakeRange($0, 0)))
         }
         let table = raw.contains("|") ? e.tableKind(range, raw) : nil
@@ -218,19 +246,7 @@ extension PageView {
           i = end
           continue
         }
-        if range.length < 16384 { e.style(range, store, preload: false, readingWidth: w) }
-        row.kind = store.attribute(.decoration, at: i, effectiveRange: nil) as? String ?? ""
-        switch row.kind {
-        case "image":
-          row.image = store.attribute(.imageSource, at: i, effectiveRange: nil) as? URL
-          row.box.size.height = row.image.map { e.images.height(for: $0, width: w) } ?? 70
-        case "header", "row":
-          row.table = store.attribute(.tableCells, at: i, effectiveRange: nil) as? TableCells
-          row.box.size.height = row.table?.height ?? 30
-        case "divider": row.box.size.height = 2
-        case "rule", "fence": row.box.size.height = 12
-        default: row.typeset(store, size: e.size)
-        }
+        row = layoutRow(raw, range: range, box: row.box, heading: row.heading, code: row.code)
         if row.kind != "image" { nextCache[key] = row }
       }
       result.append(row)

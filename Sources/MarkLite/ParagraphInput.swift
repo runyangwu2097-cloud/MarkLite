@@ -3,6 +3,7 @@ import AppKit
 final class ParagraphInput: NSTextView {
   weak var page: PageView?
   var initialTop: CGFloat?
+  var localRevision: UInt?
   var depth = 0
   var marked: Bool { depth > 0 || hasMarkedText() }
   override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
@@ -96,6 +97,12 @@ extension PageView {
     let entryAnchor = anchor()
     originalHeight = row.box.height
     let field = ParagraphInput(frame: row.box)
+    if revision == editor.revision, row.image == nil, row.heading == nil,
+      !row.code, editor.folded.isEmpty, row.kind != "image",
+      !editor.content.substring(with: row.range).contains("|")
+    {
+      field.localRevision = revision
+    }
     field.isRichText = false
     field.allowsUndo = false
     field.isHorizontallyResizable = false
@@ -156,12 +163,9 @@ extension PageView {
       editor.replace(r, text, select: selection)
       guard editor.revision != previous else { return }
       let delta = text.utf16.count - r.length
-      rows[i].range.length += delta
-      if delta != 0 {
-        for j in (i + 1)..<rows.count {
-          rows[j].range.location += delta
-          rows[j].heading?.offset += delta
-        }
+      rows.edit(i, delta: delta)
+      if field.localRevision == previous {
+        field.localRevision = editor.revision
       }
       resizeInput()
     }
@@ -172,9 +176,9 @@ extension PageView {
     input = nil
     active = nil
   }
-  func finish() {
+  func finish(navigating: Bool = false) {
     guard let i = active, !editor.composing else { return }
-    cancelMotion()
+    if !navigating { cancelMotion() }
     // Capture before committing or moving the first responder. The current
     // top paragraph can be unrelated to the one we are editing.
     let top = visibleRect.minY
@@ -185,11 +189,13 @@ extension PageView {
     syncInput()
     let caret = selection
     let old = (rows[visible].range.location, gap)
+    let local = input?.localRevision == editor.revision
     window?.makeFirstResponder(self)
     detach()
     if NSMaxRange(caret) <= editor.content.length { editor.setSelectedRange(caret) }
     editor.leaveMarkup(nil)
     if revision != editor.revision {
+      if local, reflowParagraph(i, anchor: old) { return }
       rebuild(at: old)
     } else {
       adjust(i, originalHeight)

@@ -669,10 +669,72 @@ func checkPageClicks() {
   let task = page.rows[1].box
   page.mouseDown(with: event(CGPoint(x: task.minX + 8, y: task.midY)))
   require(page.rows[1].kind == "done" && page.input == nil, "single-click checkbox")
+  func checkCenter(_ row: PageRow) {
+    let first = row.lines[0]
+    let ink = CTLineGetBoundsWithOptions(first.text, .useGlyphPathBounds)
+    require(abs(row.control.midY - (row.box.minY + first.baseline - ink.midY)) < 0.5)
+  }
+  checkCenter(page.rows[0])
   let triangle = page.rows[0].control
   page.mouseDown(with: event(CGPoint(x: triangle.midX, y: triangle.midY)))
   require(document.editor.folded.contains(0) && page.input == nil, "single-click fold")
+  checkCenter(page.rows[0])
   document.close()
+  let wrapped = MarkDocument()
+  wrapped.initial = "## 四、业务代码侵入\n正文\n### " + String(repeating: "换行标题", count: 18) + "\n正文\n"
+  wrapped.makeWindowControllers()
+  wrapped.editor.leaveMarkup(nil)
+  wrapped.showPage()
+  for size: CGFloat in [14, 17, 24] {
+    wrapped.editor.size = size
+    wrapped.editor.refresh()
+    let rows = wrapped.page.compose(width: 320)
+    require(rows[2].lines.count > 1)
+    checkCenter(rows[0])
+    checkCenter(rows[2])
+  }
+  wrapped.close()
 }
 checkPageClicks()
 print("PASS reading selection, task and fold controls")
+
+func checkPageIndexes() {
+  let urls = (0..<3).map { URL(fileURLWithPath: "/fixture/\($0).png") }
+  var reference = (0..<1025).map { i in
+    PageRow(
+      range: NSMakeRange(i * 10, 9),
+      box: NSMakeRect(0, CGFloat(i * 20), 240, 20),
+      image: urls[i % 3], heading: Heading(title: "标题", offset: i * 10, level: 2))
+  }
+  var rows = PageRows(reference)
+  var images = PageImages(rows)
+  for i in [0, 512, 1024, 127, 128, 129, 511, 10, 0] {
+    let height: CGFloat = i.isMultiple(of: 2) ? 75 : 12
+    let delta = height - reference[i].box.height
+    let n = i.isMultiple(of: 2) ? 3 : -1
+    rows.resize(i, height: height)
+    rows.edit(i, delta: n)
+    reference[i].box.size.height = height
+    reference[i].range.length += n
+    for j in (i + 1)..<reference.count {
+      reference[j].range.location += n
+      reference[j].heading?.offset += n
+      reference[j].box.origin.y += delta
+    }
+  }
+  for i in reference.indices {
+    require(
+      rows[i].box == reference[i].box && rows[i].range == reference[i].range
+        && rows[i].heading == reference[i].heading, "incorrect suffix at \(i)")
+  }
+  require(images[urls[0]] == Array(stride(from: 0, to: rows.count, by: 3)))
+  for y: CGFloat in [4200, 16000, 8200, 0] {
+    let rect = NSMakeRect(0, y, 240, 120)
+    let nearby = images.nearby(rect, in: rows)
+    let visible = reference.indices.filter { reference[$0].box.intersects(rect) }
+    require(Array(nearby.prefix(visible.count)) == visible && nearby.count < 32)
+    if y == 8200 { require(nearby[visible.count] == visible[0] - 1) }
+  }
+}
+checkPageIndexes()
+print("PASS height, UTF-16 and direction-aware image indexes")

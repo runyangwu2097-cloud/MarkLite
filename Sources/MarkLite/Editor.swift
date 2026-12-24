@@ -2,8 +2,9 @@ import AppKit
 
 final class Editor: NSTextView, NSTextStorageDelegate {
   weak var page: PageView?
-  var index = Index()
-  let images = Images()
+  private(set) lazy var session = DocumentSession(storage: textStorage!)
+  var index: Index { session.index }
+  var images: Images { session.images }
   let reader = ReadingRenderer()
   #if INTEGRATION
     var readerStats: (builds: Int, hits: Int) { (reader.builds, reader.hits) }
@@ -28,13 +29,13 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   var size: CGFloat = 17
   var changed: (() -> Void)?
   var newline = "\n"
-  var content: NSString { textStorage!.mutableString }
+  var content: NSString { session.content }
   var dirty = NSRange()
   private var inputDepth = 0
   private var foldsChanged = false
   private var pendingChange = false
   var composing: Bool { inputDepth > 0 || hasMarkedText() || page?.input?.marked == true }
-  private(set) var revision: UInt = 0
+  var revision: UInt { session.revision }
   var viewportDidPaint: (() -> Void)?
   private var scrollPaintPending = false
   func requestViewportPaint() {
@@ -131,21 +132,19 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     textStorage?.delegate = nil
     previewing = false
     stopOutlineScroll()
-    revision &+= 1
     dirty = NSRange()
     pendingChange = false
     foldsChanged = false
     folded = []
     hiddenSections = []
     string = value
+    session.reload()
     let version = revision
     images.measure(value) { [weak self] url in
       guard let self, self.revision == version, !self.source else { return }
       self.page?.imageChanged(url)
       self.resizeImages(url)
     }
-    index = Index()
-    index.update(content, range: NSMakeRange(0, content.length), delta: content.length)
     // Resolve lazy font fallback once. Otherwise a new edit near the start can
     // extend the pending attributes range back across the whole visible layout.
     textStorage?.ensureAttributesAreFixed(in: NSMakeRange(0, content.length))
@@ -185,13 +184,9 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     // Do not update insertion-point state from didProcessEditing. AppKit
     // can ask for glyphs before the storage transaction has ended.
     stopOutlineScroll()
-    revision &+= 1
-    let start = max(0, range.location - 1)
-    let end = min(content.length, NSMaxRange(range) + 1)
-    var lines = content.lineRange(for: NSMakeRange(start, end - start))
     if range.location < NSMaxRange(lastViewport) { lastViewport = NSRange() }
     let old = index.fences.count
-    index.update(content, range: lines, delta: delta)
+    var lines = session.changed(range, delta: delta)
     if !folded.isEmpty {
       let oldEnd = NSMaxRange(range) - delta
       func shift(_ n: Int) -> Int {
@@ -257,6 +252,15 @@ final class Editor: NSTextView, NSTextStorageDelegate {
   private func finishInput() {
     guard !composing, pendingChange else { return }
     pendingChange = false
+    // The paragraph field handles input and PageView owns the visible layout.
+    // Refresh the hidden TextKit view only when fullEditor brings it back.
+    if page?.syncing == true, page?.shown == true, !foldsChanged {
+      dirty = NSRange()
+      repaintAll = true
+      focus = selectedRange()
+      changed?()
+      return
+    }
     previewing = false
     focus = selectedRange()
     if foldsChanged {

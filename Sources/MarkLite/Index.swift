@@ -36,8 +36,8 @@ struct Index {
       cursor = next
     }
     breaks.replaceSubrange(a..<b, with: offsets)
-    let firstHeading = headings.firstIndex { $0.offset >= range.location } ?? headings.count
-    let afterHeading = headings[firstHeading...].firstIndex { $0.offset >= end } ?? headings.count
+    let firstHeading = headingStart(range.location)
+    let afterHeading = headingStart(end)
     var replacements = [Heading]()
     fences.removeAll { $0 >= range.location && $0 < end }
     if delta != 0 { for i in afterHeading..<headings.count { headings[i].offset += delta } }
