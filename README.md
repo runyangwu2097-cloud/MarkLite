@@ -8,26 +8,37 @@ A native Markdown editor for Mac. Write in a single column, follow the outline t
 
 Requires macOS 13 or later. Unzip the download and drag **MarkLite.app** into Applications. The release uses an ad hoc signature and is not notarized by Apple. macOS may block it on first launch.
 
-![MarkLite 0.2.8 in light mode with the outline, a coastal illustration and a checklist](docs/v0.2.8/en-light.png)
+![MarkLite 0.5.0 in light mode with the outline, a coastal illustration and a checklist](docs/v0.5.0/en-light.png)
 
-## Reading and writing in 0.5.0
+## What’s new in 0.5.0
 
-- **Work with long documents.** Ordinary paragraph edits use incremental layout. MarkLite prioritizes visible images and preloads nearby ones in the direction you scroll.
-- **Navigate without editing.** Choose a heading in Outline to scroll smoothly to it. The heading stays formatted and focus stays in the sidebar. MarkLite respects Reduce Motion.
+- **Edit a paragraph and keep your place.** Press Esc after a regular edit and MarkLite lays out just that paragraph. Changes to tables, code fences or paragraph structure still trigger a full layout.
+- **Scroll through image-heavy documents.** Visible images load first, followed by nearby images in the direction you scroll. MarkLite groups image size updates to keep the text you’re reading in place.
+- **Jump to a heading.** The outline keeps your destination highlighted throughout the animation. Scroll manually and the highlight follows the page again. Navigation stays in reading mode and respects Reduce Motion.
+- **See finer details.** MarkLite renders inline static SVGs at higher resolution before scaling them down for clearer labels and thin lines. Fold arrows now align with the first line of each heading.
+
+### Long-document performance
+
+In a 10,000-line test document, we edited a paragraph near the top ten times. Median time to exit editing fell from **28.7 ms** in the 0.4.7 development build to **0.21 ms** in 0.5.0. This measures only the work done when leaving the paragraph.
+
+In a separate document with images, five scrolling passes yielded 1,300 samples with no detected position drift or incorrect outline highlights. Eight intervals exceeded 16.67 ms. The [test harness](Tests/Page/main.swift) runs in a hidden window. On-screen frame rates vary by device and document.
+
+## Reading and editing
+
 - **Fold a section.** Click the arrow beside a heading or press ⌥⌘L. Nested headings fold with it. Press ⇧⌥⌘L to expand everything. Following the outline reveals hidden destinations.
-- **Edit in place.** Double-click a word or triple-click a paragraph to select it. Command-click, press Return or choose Edit from the context menu to edit. Press Esc to resume reading at the current position, or ⌘/ to switch between Live and Source.
-- **Inspect diagrams.** Local images, including supported static SVGs, fit the text column. Double-click to preview, pinch or scroll to zoom, drag to pan and press Esc to return to your reading position. Command-click to edit the image link.
+- **Edit in place.** Double-click a word or triple-click a paragraph to select it. Command-click, press Return or choose Edit from the context menu to edit with the native macOS input method. Press Esc to resume reading at the current position, or ⌘/ to switch between Live and Source.
+- **Inspect diagrams.** Local images, including supported static SVGs, fit the text column. Double-click to preview supported static SVGs at up to 12× magnification. Pinch or scroll to zoom, drag to pan and press Esc to return to your reading position. Command-click to edit the image link.
 - **Work with structured notes.** Check off tasks, edit tables one row at a time and read syntax-highlighted code in light or dark mode. Long table cells wrap automatically.
 
-![Dark mode in MarkLite 0.2.8 showing a table, inline code and a Swift code block](docs/v0.2.8/en-dark.png)
+![Dark mode in MarkLite 0.5.0 showing a table, inline code and a Swift code block](docs/v0.5.0/en-dark.png)
 
 ## Files and recovery
 
-Open a file with ⌘O, a folder with ⇧⌘O or a new tab with ⌘T. Save with ⌘S. Named documents auto-save after three idle seconds by default. MarkLite preserves supported encodings and line endings. External changes to files and images refresh automatically. MarkLite preserves unsaved local edits and flags conflicts. Recovered drafts open as untitled documents.
+Open a file with ⌘O, a folder with ⇧⌘O or a new tab with ⌘T. Save with ⌘S. Named documents auto-save after three idle seconds by default. MarkLite preserves supported encodings and line endings. MarkLite refreshes files and images when they change on disk. Press ⌘R to refresh manually. MarkLite preserves unsaved local edits and flags conflicts. Recovered drafts open as untitled documents.
 
 ## Build from source
 
-MarkLite uses Swift, AppKit and TextKit 1. With Swift 5.9 or later and the Command Line Tools installed, run these commands from the repository root.
+MarkLite uses Swift, AppKit, Core Text and TextKit 1. With Swift 5.9 or later and the Command Line Tools installed, run these commands from the repository root.
 
 ```sh
 scripts/test
