@@ -4,7 +4,11 @@ MarkLite watches open local documents and linked local images. A brief notice co
 
 Open a local .md, .markdown or .txt with ⌘O. From Finder use Open With → MarkLite. Start a blank document with ⌘N. Save with ⌘S, save a separate copy with ⇧⌘S, close with ⌘W. If another program modifies the file, save to a different name and compare the copies. Save a new document before inserting images.
 
-Open a folder with ⇧⌘O. Click Files to browse, or Outline to jump to a heading. Drag the divider or press ⌃⌘S to hide the sidebar. Use ⌘/ for source, ⌘+ and ⌘− for size. The MarkLite menu sets the interface language after restarting.
+Open a folder with ⇧⌘O. Click Files to browse, or Outline to jump to a heading. Drag the divider or press ⌃⌘S to hide the sidebar. Use ⌘/ for source, ⌘+ and ⌘− for size.
+
+Right-click selected text and choose **Format** to apply bold, italics, a link or a heading level. Right-click a heading to fold or expand it, an image to preview it, or a task to toggle its status. While editing a paragraph, choose **Finish Editing** or press Esc to return to reading.
+
+Choose **MarkLite → Language** to follow the system language or select 简体中文 or English. Menus, the sidebar and the status bar update immediately. Quit and reopen MarkLite to apply the change to system dialogs such as Open and Save. This setting affects only MarkLite.
 
 Select text and press ⌘B, ⌘I or ⌘K for bold, italics or a link. Replace the link's url placeholder. Use ⌘1 through ⌘6 for headings, ⌘0 for body. Return continues lists, another Return on an empty item ends them. Tab inserts four spaces and Shift-Tab removes up to four leading spaces. ⌘Z undoes, ⇧⌘Z redoes. Find with ⌘F and replace with ⇧⌘F.
 

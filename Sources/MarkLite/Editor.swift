@@ -165,6 +165,13 @@ final class Editor: NSTextView, NSTextStorageDelegate {
     let width = tc.containerSize.width - 2 * tc.lineFragmentPadding
     return width > 1 ? width : 600
   }
+  override func menu(for event: NSEvent) -> NSMenu? {
+    let menu = super.menu(for: event)?.copy() as? NSMenu ?? NSMenu()
+    guard !composing else { return menu }
+    menu.addItem(.separator())
+    addFormatMenu(to: menu, range: selectedRange())
+    return menu
+  }
   override func setFrameSize(_ newSize: NSSize) {
     let resized = abs(newSize.width - frame.width) > 0.5
     super.setFrameSize(newSize)

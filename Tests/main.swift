@@ -738,3 +738,110 @@ func checkPageIndexes() {
 }
 checkPageIndexes()
 print("PASS height, UTF-16 and direction-aware image indexes")
+
+func checkBlankDeletion() {
+  for newline in ["\n", "\r\n"] {
+    for (row, backward) in [(71, true), (72, true), (70, false), (71, false)] {
+      let d = MarkDocument()
+      let prefix = String(repeating: "前文段落" + newline, count: 70)
+      let suffix = String(repeating: "下面的文字" + newline, count: 80)
+      d.initial = prefix + "上方🍎" + newline + newline + suffix
+      d.makeWindowControllers()
+      d.editor.leaveMarkup(nil)
+      d.showPage()
+      let p = d.page
+      d.pageScroll.frame = NSMakeRect(0, 31, 850, 650)
+      p.rebuild()
+      require(!p.window!.isVisible)
+      let range = p.rows[row].range
+      p.restore((range.location, 280))
+      p.edit(at: backward ? range.location : NSMaxRange(range))
+      let before = p.visibleRect.minY
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [],
+        timestamp: 0, windowNumber: p.window!.windowNumber, context: nil,
+        characters: backward ? "\u{7f}" : "\u{f728}",
+        charactersIgnoringModifiers: backward ? "\u{7f}" : "\u{f728}",
+        isARepeat: false, keyCode: backward ? 51 : 117)!
+      p.input!.keyDown(with: event)
+      require(p.shown && p.input != nil, "blank deletion left paragraph mode")
+      require(d.editor.string == prefix + "上方🍎" + newline + suffix, "wrong newline removed")
+      require(abs(p.visibleRect.minY - before) < 1, "blank deletion moved viewport")
+      let caret = (prefix + "上方🍎" + (row == 72 || (row == 71 && !backward) ? newline : "")).utf16
+        .count
+      require(p.selection == NSMakeRange(caret, 0), "incorrect join position")
+      p.finish()
+      require(abs(p.visibleRect.minY - before) < 1, "escape after delete moved viewport")
+      d.close()
+    }
+  }
+}
+checkBlankDeletion()
+print("PASS blank line deletion preserves viewport, paragraph editing and LF/CRLF caret")
+
+func checkReadingMenu() {
+  let d = MarkDocument()
+  d.initial =
+    "# 标题\n点击文字\n- [ ] 事项\n\n## 章节\n调用 `MODULE_UTIL` 处理数据\n" + String(repeating: "跨行选择", count: 70)
+  d.makeWindowControllers()
+  d.editor.leaveMarkup(nil)
+  d.showPage()
+  let p = d.page
+  d.pageScroll.frame = NSMakeRect(0, 31, 460, 620)
+  p.rebuild()
+  func menu(_ i: Int) -> NSMenu {
+    let box = p.rows[i].box
+    let event = NSEvent.mouseEvent(
+      with: .rightMouseDown, location: p.convert(CGPoint(x: box.minX + 12, y: box.midY), to: nil),
+      modifierFlags: [], timestamp: 0, windowNumber: p.window!.windowNumber, context: nil,
+      eventNumber: 1, clickCount: 1, pressure: 1)!
+    let menu = p.menu(for: event)!
+    menu.update()
+    return menu
+  }
+  func run(_ title: String, in menu: NSMenu) {
+    menu.update()
+    let n = menu.indexOfItem(withTitle: title)
+    require(n >= 0 && menu.items[n].isEnabled, title)
+    menu.performActionForItem(at: n)
+  }
+  let symbol = d.editor.content.range(of: "MODULE_UTIL")
+  let row = p.rows[5]
+  let line = row.lines.first!
+  let selection = row.selectionBox(symbol, on: line)!
+  let fill = line.backgrounds.first!.offsetBy(dx: row.box.minX, dy: row.box.minY)
+  require(selection == fill, "inline selection must align with its pill")
+  let wrapped = p.rows[6]
+  require(wrapped.lines.count > 1)
+  for line in wrapped.lines {
+    let selected = wrapped.selectionBox(wrapped.range, on: line)!
+    require(
+      selected.minY == wrapped.box.minY + line.top
+        && selected.maxY == wrapped.box.minY + line.bottom)
+  }
+  p.readingSelection = p.rows[1].range
+  let format = menu(1).item(withTitle: tr("Format", "格式"))!.submenu!
+  run(tr("Bold", "粗体"), in: format)
+  require(d.editor.string.contains("**点击文字**") && p.input == nil)
+  run(tr("Mark Complete", "标为已完成"), in: menu(2))
+  require(d.editor.string.contains("- [x] 事项"))
+  run(tr("Fold Section", "折叠本节"), in: menu(4))
+  require(d.editor.folded.contains(p.rows[4].range.location))
+  run(tr("Expand Section", "展开本节"), in: menu(4))
+  require(d.editor.folded.isEmpty)
+  run(tr("Edit", "编辑"), in: menu(1))
+  let field = p.input!
+  field.setSelectedRange(NSMakeRange(2, 4))
+  let event = NSEvent.mouseEvent(
+    with: .rightMouseDown, location: field.convert(NSPoint(x: 18, y: 10), to: nil),
+    modifierFlags: [], timestamp: 0, windowNumber: p.window!.windowNumber, context: nil,
+    eventNumber: 1, clickCount: 1, pressure: 1)!
+  let local = field.menu(for: event)!
+  run(tr("Italic", "斜体"), in: local.item(withTitle: tr("Format", "格式"))!.submenu!)
+  require(p.input != nil && d.editor.string.contains("***点击文字***"))
+  run(tr("Finish Editing", "退出编辑"), in: p.input!.menu(for: event)!)
+  require(p.input == nil && !p.window!.isVisible)
+  d.close()
+}
+checkReadingMenu()
+print("PASS contextual formatting, tasks, folds, selection geometry and finish editing")

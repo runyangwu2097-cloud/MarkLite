@@ -6,6 +6,16 @@ final class ParagraphInput: NSTextView {
   var localRevision: UInt?
   var depth = 0
   var marked: Bool { depth > 0 || hasMarkedText() }
+  override func menu(for event: NSEvent) -> NSMenu? {
+    let menu = super.menu(for: event)?.copy() as? NSMenu ?? NSMenu()
+    guard let page, !marked else { return menu }
+    menu.addItem(.separator())
+    page.editor.addFormatMenu(to: menu, range: page.selection)
+    menu.addItem(
+      withTitle: tr("Finish Editing", "退出编辑"), action: #selector(leaveMarkup(_:)), keyEquivalent: ""
+    ).target = self
+    return menu
+  }
   override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
     depth += 1
     super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
@@ -50,6 +60,12 @@ final class ParagraphInput: NSTextView {
         && ((r.location == 0 && [51, 123, 126].contains(event.keyCode))
           || (r.location == string.utf16.count && [117, 124, 125].contains(event.keyCode)))
       {
+        if [51, 117].contains(event.keyCode),
+          event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+          page.deleteBlankBoundary(backward: event.keyCode == 51)
+        {
+          return
+        }
         if [123, 124, 125, 126].contains(event.keyCode),
           event.modifierFlags.intersection([.command, .option, .shift]).isEmpty
         {
@@ -170,6 +186,37 @@ extension PageView {
       resizeInput()
     }
   }
+  // Crossing an empty row only removes its separator. Keep the visible page
+  // as the scroll owner instead of revealing a caret in the hidden text view.
+  fileprivate func deleteBlankBoundary(backward: Bool) -> Bool {
+    guard let i = active, !editor.composing else { return false }
+    let left = backward ? i - 1 : i
+    guard left >= 0, left + 1 < rows.count else { return true }
+    let a = rows[left].range
+    let b = rows[left + 1].range
+    guard a.length == 0 || b.length == 0 else { return false }
+    let join = NSMaxRange(a)
+    let length = b.location - join
+    guard (1...2).contains(length), b.location <= session.content.length,
+      ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}"].contains(
+        session.content.substring(with: NSMakeRange(join, length)))
+    else { return false }
+
+    let before = anchor()
+    let version = session.revision
+    cancelMotion()
+    syncing = true
+    editor.replace(NSMakeRange(join, length), "")
+    syncing = false
+    guard session.revision != version else { return true }
+    window?.makeFirstResponder(self)
+    detach()
+    let top = before.0 >= b.location ? before.0 - length : before.0
+    rebuild(at: (top, before.1))
+    edit(at: join)
+    return true
+  }
+
   func detach() {
     input?.page = nil
     input?.removeFromSuperview()

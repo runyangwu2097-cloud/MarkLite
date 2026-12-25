@@ -1,5 +1,6 @@
 import AppKit
 
+if !CommandLine.arguments.contains("--check-editor") { InterfaceLanguage.migrate() }
 let app = NSApplication.shared
 if CommandLine.arguments.contains("--check-editor") {
   app.setActivationPolicy(.prohibited)

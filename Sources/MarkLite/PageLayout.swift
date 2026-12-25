@@ -15,7 +15,7 @@ struct RowKey: Hashable {
 struct PageLine {
   let text: CTLine
   let part: NSRange
-  let x, baseline, bottom: CGFloat
+  let x, top, baseline, bottom: CGFloat
   let backgrounds: [CGRect]
   let strikes: [CGRect]
 }
@@ -96,7 +96,8 @@ struct PageRow {
       }
       lines.append(
         PageLine(
-          text: line, part: part, x: x, baseline: base, bottom: bottom, backgrounds: fills,
+          text: line, part: part, x: x, top: top, baseline: base, bottom: bottom,
+          backgrounds: fills,
           strikes: strikes))
       start += count
       top = bottom + spacing
@@ -104,30 +105,27 @@ struct PageRow {
     box.size.height = ceil(top + (style?.paragraphSpacing ?? 0))
   }
 
-  func drawSelection(_ selection: NSRange) {
-    let selected = NSIntersectionRange(range, selection)
-    guard selected.length > 0 else { return }
-    NSColor.selectedTextBackgroundColor.withAlphaComponent(0.42).setFill()
-    if lines.isEmpty {
-      box.fill()
-      return
+  // Use this line's own bounds, excluding paragraph and interline spacing.
+  // A selection confined to an inline span shares its background height.
+  func selectionBox(_ selection: NSRange, on line: PageLine) -> CGRect? {
+    let source = NSMakeRange(range.location + line.part.location, line.part.length)
+    let part = NSIntersectionRange(source, selection)
+    guard part.length > 0 else { return nil }
+    let a = CTLineGetOffsetForStringIndex(line.text, part.location - range.location, nil)
+    let b = CTLineGetOffsetForStringIndex(line.text, NSMaxRange(part) - range.location, nil)
+    guard abs(b - a) > 0.1 else { return nil }
+    var rect = CGRect(
+      x: line.x + min(a, b), y: line.top, width: abs(b - a),
+      height: line.bottom - line.top)
+    if let span = line.backgrounds.first(where: { $0.minX <= rect.minX && $0.maxX >= rect.maxX }) {
+      rect.origin.y = span.minY
+      rect.size.height = span.height
+      if rect.minX - span.minX <= 1.1 && span.maxX - rect.maxX <= 1.1 { rect = span }
     }
-    let local = NSMakeRange(selected.location - range.location, selected.length)
-    var top: CGFloat = 0
-    for line in lines {
-      defer { top = line.bottom }
-      let part = NSIntersectionRange(line.part, local)
-      guard part.length > 0 else { continue }
-      let a = CTLineGetOffsetForStringIndex(line.text, part.location, nil)
-      let b = CTLineGetOffsetForStringIndex(line.text, NSMaxRange(part), nil)
-      CGRect(
-        x: box.minX + line.x + min(a, b), y: box.minY + top, width: abs(b - a),
-        height: line.bottom - top
-      ).fill()
-    }
+    return rect.offsetBy(dx: box.minX, dy: box.minY)
   }
 
-  func draw(_ context: CGContext, _ editor: Editor, clip: CGRect) {
+  func draw(_ context: CGContext, _ editor: Editor, clip: CGRect, selection: NSRange?) {
     if code {
       Reading.code.setFill()
       box.fill()
@@ -158,6 +156,10 @@ struct PageRow {
       if box.minY + line.baseline - editor.size * 2 > clip.maxY { break }
       for fill in line.backgrounds {
         editor.drawInlineBox(fill.offsetBy(dx: box.minX, dy: box.minY))
+      }
+      if let selection, let bounds = selectionBox(selection, on: line) {
+        NSColor.selectedTextBackgroundColor.withAlphaComponent(0.72).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 3, yRadius: 3).fill()
       }
       context.saveGState()
       context.translateBy(x: box.minX + line.x, y: box.minY + line.baseline)

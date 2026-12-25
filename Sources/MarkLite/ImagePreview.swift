@@ -49,6 +49,17 @@ final class ImagePreview: NSView {
     host.window?.makeFirstResponder(self)
     reloadImage()
   }
+  func refreshLanguage() {
+    let labels = [
+      tr("Zoom out", "缩小"), tr("Zoom in", "放大"),
+      tr("Fit to window", "适应窗口"), tr("Close (Esc)", "关闭（Esc）"),
+    ]
+    for (button, label) in zip(controls.arrangedSubviews.compactMap({ $0 as? NSButton }), labels) {
+      button.toolTip = label
+      button.setAccessibilityLabel(label)
+    }
+    needsDisplay = true
+  }
   func reloadImage() {
     request += 1
     let token = request

@@ -1,11 +1,6 @@
 import AppKit
 import CryptoKit
 
-func tr(_ en: String, _ zh: String) -> String {
-  let lang =
-    UserDefaults.standard.string(forKey: "Interface") ?? Locale.preferredLanguages.first ?? "en"
-  return lang.hasPrefix("zh") ? zh : en
-}
 class Node: NSObject {
   let url: URL
   let folder: Bool
@@ -82,7 +77,34 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   var rows = [Row]()
   var sideRatio: CGFloat = 302.5 / 1920
   var sideWidth: CGFloat { max(156, min(380, split.bounds.width * sideRatio)) }
-  var stats = ""
+  private weak var sidebarButton: NSButton?
+  private weak var refreshButton: NSButton?
+  private var counts: (words: Int, characters: Int)?
+  private var stats: String {
+    guard let counts else { return "" }
+    return "\(counts.words) " + tr("words", "字") + "    \(counts.characters) "
+      + tr("characters", "字符")
+  }
+
+  func refreshLanguage() {
+    tabs.setLabel(tr("Files", "文件"), forSegment: 0)
+    tabs.setLabel(tr("Outline", "大纲"), forSegment: 1)
+    mode.setLabel(tr("Live", "排版"), forSegment: 0)
+    mode.setLabel(tr("Source", "源码"), forSegment: 1)
+    mode.sizeToFit()
+    if let stack = mode.superview as? NSStackView { stack.frame.size = stack.fittingSize }
+    sidebarButton?.toolTip = tr("Toggle sidebar", "显示或隐藏侧栏")
+    sidebarButton?.setAccessibilityLabel(tr("Sidebar", "侧栏"))
+    let label = tr("Refresh document and images (⌘R)", "刷新文档和图片（⌘R）")
+    refreshButton?.toolTip = label
+    refreshButton?.setAccessibilityLabel(label)
+    for case let overlay as ImagePreview in editor.window?.contentView?.subviews ?? [] {
+      overlay.refreshLanguage()
+    }
+    page.needsDisplay = true
+    editor.needsDisplay = true
+    showStatus()
+  }
   var counter: DispatchWorkItem?
   var observer: NSObjectProtocol?
   private var liveScrollObserver: NSObjectProtocol?
@@ -162,6 +184,8 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       target: self, action: #selector(refreshFromDisk(_:)))
     refresh.isBordered = false
     refresh.toolTip = label
+    sidebarButton = button
+    refreshButton = refresh
     let stack = NSStackView(views: [button, refresh, mode])
     stack.spacing = 18
     stack.edgeInsets = NSEdgeInsets(top: 1, left: 6, bottom: 1, right: 14)
@@ -539,12 +563,12 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
           if han || (word && !inside) { words += 1 }
           inside = word
         }
-        let result = "\(words) " + tr("words", "字") + "    \(s.count) " + tr("characters", "字符")
+        let result = (words, s.count)
         DispatchQueue.main.async { [weak self] in
           guard let self, self.statsTicket == ticket else { return }
           self.external.syncReferences(images)
           if ticket == 1 { self.editor.prepareDiagrams(images) }
-          self.stats = result
+          self.counts = result
           self.showStatus()
         }
       }

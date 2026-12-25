@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export MARK_TEST_ROOT=$(mktemp -d)
+domain="com.runyangwu.MarkLite.LanguageTests.$(uuidgen)"
+trap 'defaults delete "$domain" 2>/dev/null || true; rm -rf "$MARK_TEST_ROOT"' EXIT
+app="$MARK_TEST_ROOT/Integration.app"
+mkdir -p "$app/Contents/MacOS"
+cp Info.plist "$app/Contents/"
+plutil -replace CFBundleIdentifier -string "$domain" "$app/Contents/Info.plist"
+for key in CFBundleName CFBundleExecutable; do plutil -replace "$key" -string MLIntegration "$app/Contents/Info.plist"; done
+nice -n 15 swiftc -DINTEGRATION Tests/MarkLiteTests/Check.swift $(ls Sources/MarkLite/*.swift | grep -v /main.swift) Tests/Language/main.swift -o "$app/Contents/MacOS/MLIntegration"
+codesign -f -s - "$app"
+for mode in start en zh system; do
+  nice -n 15 "$app/Contents/MacOS/MLIntegration" -ApplePersistenceIgnoreState YES --measure "$mode"
+done

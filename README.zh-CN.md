@@ -1,27 +1,27 @@
 # MarkLite
 
-[English](README.md) · [使用指南](docs/guide.zh-CN.md) · [更新说明](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.0)
+[English](README.md) · [使用指南](docs/guide.zh-CN.md) · [更新说明](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.2)
 
 MarkLite 是一款 macOS 原生 Markdown 编辑器。居中写作，沿大纲阅读长文，双击放大流程图。文档保存在本地，无需账号，可离线使用。
 
-**[下载 MarkLite 0.5.0（Apple 芯片）](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.0/MarkLite-0.5.0-arm64.zip)** · [SHA-256 校验文件](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.0/MarkLite-0.5.0-arm64.zip.sha256) · [历史版本](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+**[下载 MarkLite 0.5.2（Apple 芯片）](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.2/MarkLite-0.5.2-arm64.zip)** · [SHA-256 校验文件](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.2/MarkLite-0.5.2-arm64.zip.sha256) · [历史版本](https://github.com/runyangwu2097-cloud/MarkLite/releases)
 
 适用于运行 macOS 13 或更高版本的 Apple 芯片 Mac。解压后，将 **MarkLite.app** 拖入「应用程序」。发布包使用临时签名，未经 Apple 公证，首次打开时可能被系统拦截。
 
-![MarkLite 0.5.0 浅色界面，左侧是章节大纲，正文中有海岛插图和任务清单](docs/v0.5.0/zh-light.png)
+![MarkLite 0.5.2 浅色界面，左侧是章节大纲，正文中有海岛插图和任务清单](docs/v0.5.2/zh-light.png)
 
-## 0.5.0 新增与改进
+## 0.5.2 新增与改进
 
-- **改完一段，原地继续读。** 编辑普通段落后按 Esc，MarkLite 只重新排版这一段。修改表格、代码围栏或段落结构时，仍会完整重排。
-- **上下滚动看图。** 优先加载屏幕内的图片，再沿滚动方向预加载附近的图片。多张图片陆续确定高度时，MarkLite 会合并位置调整，尽量让正在读的文字留在原处。
-- **从大纲跳转。** 点击标题后，目标章节在滚动期间保持高亮。手动滚动时，大纲恢复跟随正文。跳转不会进入编辑状态。开启系统的「减少动态效果」后会直接定位。
-- **看清图文细节。** 正文中的静态 SVG 先以更高分辨率绘制，再缩小到显示尺寸，让小字和细线更清晰。折叠箭头与标题首行文字垂直居中。
+- **切换界面语言。** 在「MarkLite → 语言」选择跟随系统、简体中文或 English。菜单、侧栏和状态栏即时切换。退出并重新打开 MarkLite 后，系统提供的打开和保存对话框也会切换。此设置仅影响 MarkLite。
+- **在正文里右键操作。** 选中文字后可设置粗体、斜体、链接或标题级别。右键点击标题可折叠本节，点击图片可打开预览，点击任务可切换完成状态。
+- **删除空行后继续编辑。** 在段落边界用退格键或向前删除键移除空行时，光标留在段落编辑器中，避免页面跳到底部。
+- **选中文字更清楚。** 选区绘制在文字下方，保留代码原色。跨行选区避开行间距，行内代码的选区与背景对齐。
 
 ### 长文档性能实测
 
-在一份 10,000 行的测试文档中，连续修改靠前的普通段落 10 次。退出编辑的中位耗时从 0.4.7 开发版的 **28.7 毫秒** 降至 0.5.0 的 **0.21 毫秒**。这项测试只计时退出编辑的处理过程。
+普通段落单独排版，图片优先加载可见区域，再沿滚动方向预加载。点击大纲时，目标标题保持高亮，手动滚动后恢复跟随。
 
-在另一份含图片的长文档中，5 轮上下滚动共采样 1,300 次，未检测到阅读位置漂移或大纲高亮错位。其中 8 次采样间隔超过 16.67 毫秒。[测试程序](Tests/Page/main.swift)在隐藏窗口中运行，实际显示帧率会随设备和文档而变化。
+在 0.5.2 的一次[隐藏窗口测试](Tests/Page/main.swift)中，连续编辑一万行文档靠前的段落 10 次，退出编辑的处理耗时中位数为 **0.22 毫秒**。另一份含图文档的 1,300 次滚动采样中，未检测到位置漂移或大纲错选，29 次采样间隔超过 16.67 毫秒。实际显示帧率因设备和文档而异。
 
 ## 阅读与编辑
 
@@ -30,7 +30,7 @@ MarkLite 是一款 macOS 原生 Markdown 编辑器。居中写作，沿大纲阅
 - **放大查看图片。** 本地图片与正文等宽，支持部分静态 SVG 图示。双击打开预览，支持的静态 SVG 可放大至 12 倍。用滚轮或双指捏合缩放，拖动查看细节。按 Esc 回到原阅读位置。按住 ⌘ 单击可编辑图片链接。
 - **整理技术笔记。** 直接勾选任务，逐行编辑表格，长单元格自动换行。浅色和深色模式均支持代码语法高亮。
 
-![MarkLite 0.5.0 深色界面，展示行程表格、行内代码和 Swift 代码块](docs/v0.5.0/zh-dark.png)
+![MarkLite 0.5.2 深色界面，展示行程表格、行内代码和 Swift 代码块](docs/v0.5.2/zh-dark.png)
 
 ## 文件与恢复
 
@@ -42,6 +42,7 @@ MarkLite 使用 Swift、AppKit、Core Text 和 TextKit 1 开发。安装 Swift 5
 
 ```sh
 scripts/test
+scripts/language-test
 scripts/integration
 scripts/stability
 scripts/build

@@ -211,6 +211,20 @@ if let image = images.first {
   }
   require(page.input == nil)
   preview.closePreview()
+  let context = NSEvent.mouseEvent(
+    with: .rightMouseDown, location: page.convert(center, to: nil), modifierFlags: [], timestamp: 0,
+    windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+  let options = page.menu(for: context)!
+  let action = options.indexOfItem(withTitle: tr("Preview Image", "预览图片"))
+  require(action >= 0)
+  let top = page.visibleRect.minY
+  options.performActionForItem(at: action)
+  guard let overlay = w.contentView?.subviews.compactMap({ $0 as? ImagePreview }).first else {
+    fail("context image preview")
+  }
+  overlay.closePreview()
+  require(page.input == nil && page.visibleRect.minY == top)
+  print("PASS context image preview preserves viewport")
 }
 page.restore((offset, 20))
 page.edit(at: offset)

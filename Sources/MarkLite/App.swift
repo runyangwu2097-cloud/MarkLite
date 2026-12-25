@@ -2,6 +2,11 @@ import AppKit
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let docs = NSDocumentController.shared
+  private let launchedInChinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
+  private var panelNotice: String? {
+    guard launchedInChinese != InterfaceLanguage.usesChinese else { return nil }
+    return tr("Restart MarkLite to switch system dialogs too", "重启 MarkLite 后，系统对话框也会切换语言")
+  }
   private let pressure = DispatchSource.makeMemoryPressureSource(
     eventMask: [.warning, .critical], queue: .main)
   var doc: MarkDocument? {
@@ -12,6 +17,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     !CommandLine.arguments.contains("--measure")
   }
   func applicationWillFinishLaunching(_ notification: Notification) {
+    installMenu()
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(localeChanged(_:)),
+      name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+  }
+  private func installMenu() {
     let main = NSMenu()
     NSApp.mainMenu = main
     func menu(_ name: String) -> NSMenu {
@@ -29,11 +40,22 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         withTitle: title, action: NSSelectorFromString(action + ":"), keyEquivalent: key)
       i.keyEquivalentModifierMask = flags
       i.tag = tag
-      if ["command", "language"].contains(action) { i.target = self }
+      if action == "command" { i.target = self }
     }
     add(tr("About MarkLite", "关于 MarkLite"), "", "orderFrontStandardAboutPanel")
-    for (n, name) in ["System Language · 跟随系统", "English", "简体中文"].enumerated() {
-      add(name, "", "language", [], n)
+    let languages = NSMenu(title: tr("Language", "语言"))
+    m.addItem(withTitle: languages.title, action: nil, keyEquivalent: "").submenu = languages
+    let selected = InterfaceLanguage.selected
+    for option in InterfaceLanguage.allCases {
+      let item = languages.addItem(
+        withTitle: option.label, action: #selector(language(_:)), keyEquivalent: "")
+      item.target = self
+      item.tag = option.rawValue
+      item.state = option == selected ? .on : .off
+    }
+    if let panelNotice {
+      languages.addItem(.separator())
+      languages.addItem(withTitle: panelNotice, action: nil, keyEquivalent: "")
     }
     add(tr("Image Folder…", "图片目录…"), "", "command", [], 17)
     add(tr("Auto-save", "自动保存"), "", "command", [], 18)
@@ -105,11 +127,22 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       if let error { NSApp.presentError(error) }
     }
   }
-  @objc func language(_ sender: NSMenuItem) {
-    UserDefaults.standard.set([nil, "en", "zh"][sender.tag], forKey: "Interface")
-    let a = NSAlert()
-    a.messageText = "Restart MarkLite to apply · 重启后生效"
-    a.runModal()
+  @MainActor @objc func language(_ sender: NSMenuItem) {
+    guard let choice = InterfaceLanguage(rawValue: sender.tag),
+      choice != InterfaceLanguage.selected
+    else { return }
+    choice.save()
+    refreshLanguage()
+    doc?.external.notice(panelNotice ?? tr("Language updated", "界面语言已更新"))
+  }
+  @objc private func localeChanged(_ notification: Notification) {
+    if InterfaceLanguage.selected == .system { refreshLanguage() }
+  }
+  private func refreshLanguage() {
+    installMenu()
+    for case let document as MarkDocument in docs.documents {
+      document.refreshLanguage()
+    }
   }
   @objc func command(_ sender: NSMenuItem) {
     if sender.tag == 17 {
@@ -162,10 +195,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       d.page.fullEditor(d.page.selection)
     }
     switch sender.tag {
-    case 0...6: e.heading(sender.tag)
-    case 7: e.wrap("**", "**")
-    case 8: e.wrap("*", "*")
-    case 9: e.wrap("[", "](url)")
+    case 0...9: e.applyFormat(sender.tag)
     case 10: d.folder()
     case 19: d.refreshFromDisk(nil)
     case 11: d.switchMode()

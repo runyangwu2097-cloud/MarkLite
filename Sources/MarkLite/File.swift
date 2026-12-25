@@ -34,7 +34,7 @@ struct FileFormat {
         domain: "MarkLite", code: 1,
         userInfo: [
           NSLocalizedDescriptionKey:
-            "File changed on disk. Use Save As to keep your edits. 文件已被外部修改，请另存为。"
+            tr("File changed on disk. Use Save As to keep your edits.", "文件已被外部修改，请另存为。")
         ])
     }
   }

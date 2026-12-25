@@ -133,7 +133,8 @@ final class PageView: NSView {
   }
   func moved() {
     guard !changing, shown, owner != nil, !rows.isEmpty else { return }
-    if let scroll = enclosingScrollView, abs(max(100, scroll.contentSize.width) - loadedWidth) > 0.5 {
+    if let scroll = enclosingScrollView, abs(max(100, scroll.contentSize.width) - loadedWidth) > 0.5
+    {
       schedule()
       return
     }
@@ -225,7 +226,8 @@ final class PageView: NSView {
     for i in index(at: dirtyRect.minY)...index(at: dirtyRect.maxY) where i != active {
       let row = rows[i]
       if row.kind == "image" {
-        if let url = row.image, let image = session.images.cachedPreview(url, width: row.box.width) {
+        if let url = row.image, let image = session.images.cachedPreview(url, width: row.box.width)
+        {
           editor.drawPreview(image, in: row.box)
         } else {
           request(row)
@@ -235,9 +237,14 @@ final class PageView: NSView {
               at: row.box.origin, withAttributes: [.foregroundColor: NSColor.secondaryLabelColor])
         }
       } else {
-        row.draw(context, editor, clip: dirtyRect)
+        row.draw(context, editor, clip: dirtyRect, selection: readingSelection)
       }
-      if let readingSelection { row.drawSelection(readingSelection) }
+      if row.lines.isEmpty, let readingSelection,
+        NSIntersectionRange(row.range, readingSelection).length > 0
+      {
+        NSColor.selectedTextBackgroundColor.withAlphaComponent(0.42).setFill()
+        row.box.fill()
+      }
     }
   }
   func cancelMotion() {
@@ -308,6 +315,7 @@ final class PageView: NSView {
       menu.addItem(withTitle: tr("Copy", "复制"), action: #selector(copy(_:)), keyEquivalent: "")
         .target = self
     }
+    addReadingActions(to: menu, row: rows[index(at: point.y)], offset: item.tag)
     return menu
   }
   @objc func editHere(_ item: NSMenuItem) {

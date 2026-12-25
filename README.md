@@ -1,27 +1,27 @@
 # MarkLite
 
-[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.0)
+[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.2)
 
 A native Markdown editor for Mac. Write in a single column, follow the outline through long documents and open diagrams for a closer look. MarkLite works offline with local files and requires no account.
 
-**[Download MarkLite 0.5.0 for Apple Silicon](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.0/MarkLite-0.5.0-arm64.zip)** · [SHA-256](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.0/MarkLite-0.5.0-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+**[Download MarkLite 0.5.2 for Apple Silicon](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.2/MarkLite-0.5.2-arm64.zip)** · [SHA-256](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.2/MarkLite-0.5.2-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
 
 Requires macOS 13 or later. Unzip the download and drag **MarkLite.app** into Applications. The release uses an ad hoc signature and is not notarized by Apple. macOS may block it on first launch.
 
-![MarkLite 0.5.0 in light mode with the outline, a coastal illustration and a checklist](docs/v0.5.0/en-light.png)
+![MarkLite 0.5.2 in light mode with the outline, a coastal illustration and a checklist](docs/v0.5.2/en-light.png)
 
-## What’s new in 0.5.0
+## What’s new in 0.5.2
 
-- **Edit a paragraph and keep your place.** Press Esc after a regular edit and MarkLite lays out just that paragraph. Changes to tables, code fences or paragraph structure still trigger a full layout.
-- **Scroll through image-heavy documents.** Visible images load first, followed by nearby images in the direction you scroll. MarkLite groups image size updates to keep the text you’re reading in place.
-- **Jump to a heading.** The outline keeps your destination highlighted throughout the animation. Scroll manually and the highlight follows the page again. Navigation stays in reading mode and respects Reduce Motion.
-- **See finer details.** MarkLite renders inline static SVGs at higher resolution before scaling them down for clearer labels and thin lines. Fold arrows now align with the first line of each heading.
+- **Switch languages.** Choose **MarkLite → Language** to follow macOS or select English or Simplified Chinese. Menus, the sidebar and the status bar update immediately. Quit and reopen MarkLite to update system dialogs such as Open and Save. This setting affects only MarkLite.
+- **Right-click where you work.** Format selected text, add a link or change the heading level. Right-click a heading to fold it, an image to preview it or a task to toggle its status.
+- **Remove blank lines in place.** Backspace and forward delete at paragraph boundaries keep you in the paragraph editor without jumping to the bottom of the viewport.
+- **Read selected text more easily.** Highlights sit behind the text, preserve syntax colors and follow inline code backgrounds without filling the gaps between lines.
 
 ### Long-document performance
 
-In a 10,000-line test document, we edited a paragraph near the top ten times. Median time to exit editing fell from **28.7 ms** in the 0.4.7 development build to **0.21 ms** in 0.5.0. This measures only the work done when leaving the paragraph.
+Regular edits reflow one paragraph at a time. MarkLite loads visible images first and preloads nearby images in the direction you scroll. The outline keeps your destination highlighted during a jump and follows the page again when you scroll.
 
-In a separate document with images, five scrolling passes yielded 1,300 samples with no detected position drift or incorrect outline highlights. Eight intervals exceeded 16.67 ms. The [test harness](Tests/Page/main.swift) runs in a hidden window. On-screen frame rates vary by device and document.
+In one [hidden-window test](Tests/Page/main.swift) of 0.5.2, we edited a paragraph near the top of a 10,000-line document ten times. Median processing time to exit editing was **0.22 ms**. Across 1,300 scroll samples in another document with images, we detected no position drift or incorrect outline highlights. 29 intervals exceeded 16.67 ms. On-screen frame rates vary by device and document.
 
 ## Reading and editing
 
@@ -30,7 +30,7 @@ In a separate document with images, five scrolling passes yielded 1,300 samples 
 - **Inspect diagrams.** Local images, including supported static SVGs, fit the text column. Double-click to preview supported static SVGs at up to 12× magnification. Pinch or scroll to zoom, drag to pan and press Esc to return to your reading position. Command-click to edit the image link.
 - **Work with structured notes.** Check off tasks, edit tables one row at a time and read syntax-highlighted code in light or dark mode. Long table cells wrap automatically.
 
-![Dark mode in MarkLite 0.5.0 showing a table, inline code and a Swift code block](docs/v0.5.0/en-dark.png)
+![Dark mode in MarkLite 0.5.2 showing a table, inline code and a Swift code block](docs/v0.5.2/en-dark.png)
 
 ## Files and recovery
 
@@ -42,6 +42,7 @@ MarkLite uses Swift, AppKit, Core Text and TextKit 1. With Swift 5.9 or later an
 
 ```sh
 scripts/test
+scripts/language-test
 scripts/integration
 scripts/stability
 scripts/build
