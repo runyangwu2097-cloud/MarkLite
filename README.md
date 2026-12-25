@@ -1,10 +1,17 @@
 # MarkLite
 
-[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.3)
+[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.4)
 
 A native Markdown editor for Mac. Write in a single column, follow the outline through long documents and open diagrams for a closer look. MarkLite works offline with local files and requires no account.
 
-**[Download MarkLite 0.5.3 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.zip) · [DMG checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.dmg.sha256) · [ZIP checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+**[Download MarkLite 0.5.4 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.zip) · [DMG checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.dmg.sha256) · [ZIP checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+
+## What's new in 0.5.4
+
+- Double-click a word in a table or triple-click to select the row. Drag across cells to copy tab-separated text. Column widths adapt to the contents. Swipe sideways or Shift-scroll over wide tables.
+- Fenced code blocks show the language when specified. Click **Copy** to get the code without the fences. Right-click an image to copy it, reveal it in Finder or open it in Preview.
+- Follow heading links or open relative Markdown links within the document folder and its subfolders. Close a file in reading mode to remember your place and folded sections. MarkLite keeps the last 64 records locally.
+- Image preloading adapts to the direction and speed of scrolling.
 
 ## Installation
 
@@ -35,7 +42,7 @@ brew uninstall --cask marklite
 **First launch.** All three methods distribute an ad hoc signed app without Apple notarization. macOS may block it. Check the source and download the matching .sha256 file alongside the archive. In that folder, run the command below. For ZIP, replace dmg with zip.
 
 ```sh
-shasum -a 256 -c MarkLite-0.5.3-arm64.dmg.sha256
+shasum -a 256 -c MarkLite-0.5.4-arm64.dmg.sha256
 ```
 
 Stop if verification fails. A checksum confirms only that the files match. If you trust the source and macOS cannot verify the developer, see [Apple’s guidance](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled.
@@ -53,7 +60,7 @@ Stop if verification fails. A checksum confirms only that the files match. If yo
 
 Regular edits reflow one paragraph at a time. MarkLite loads visible images first and preloads nearby images in the direction you scroll. The outline keeps your destination highlighted during a jump and follows the page again when you scroll.
 
-In one [hidden-window test](Tests/Page/main.swift) of 0.5.2, we edited a paragraph near the top of a 10,000-line document ten times. Median processing time to exit editing was **0.22 ms**. Across 1,300 scroll samples in another document with images, we detected no position drift or incorrect outline highlights. 29 intervals exceeded 16.67 ms. On-screen frame rates vary by device and document.
+In one [hidden-window test](Tests/Page/main.swift) of 0.5.4, we edited a paragraph near the top of a 10,000-line document ten times. Median processing time to exit editing was **0.22 ms**. Across 1,300 scroll samples in another document with images, we detected no position drift or incorrect outline highlights. 6 intervals exceeded 16.67 ms. On-screen frame rates vary by device and document.
 
 ## Reading and editing
 

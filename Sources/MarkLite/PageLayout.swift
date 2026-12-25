@@ -10,6 +10,7 @@ struct RowKey: Hashable {
   let first: Bool
   let language: String?
   let table: String?
+  let weights: [CGFloat]?
 }
 
 struct PageLine {
@@ -26,6 +27,9 @@ struct PageRow {
   var lines = [PageLine]()
   var kind = ""
   var table: TableCells?
+  var viewport: TableViewport?
+  var language: String?
+  var links = [(NSRange, String)]()
   var image: URL?
   var heading: Heading?
   var code = false
@@ -36,6 +40,9 @@ struct PageRow {
     CGRect(x: box.minX - 24, y: box.minY + firstLineCenter - 12, width: 22, height: 24)
   }
   func offset(_ p: CGPoint, character: Bool = false) -> Int {
+    if let table, let n = table.insertion(at: p, in: tableBox) {
+      return range.location + min(n, range.length)
+    }
     guard let line = lines.first(where: { $0.bottom >= p.y - box.minY }) ?? lines.last
     else { return range.location }
     let i = CTLineGetStringIndexForPosition(line.text, CGPoint(x: p.x - box.minX - line.x, y: 0))
@@ -113,6 +120,7 @@ struct PageRow {
     guard part.length > 0 else { return nil }
     let a = CTLineGetOffsetForStringIndex(line.text, part.location - range.location, nil)
     let b = CTLineGetOffsetForStringIndex(line.text, NSMaxRange(part) - range.location, nil)
+    // Delimiters hidden by the renderer should not paint a phantom selection.
     guard abs(b - a) > 0.1 else { return nil }
     var rect = CGRect(
       x: line.x + min(a, b), y: line.top, width: abs(b - a),
@@ -122,6 +130,9 @@ struct PageRow {
       rect.size.height = span.height
       if rect.minX - span.minX <= 1.1 && span.maxX - rect.maxX <= 1.1 { rect = span }
     }
+    if NSMaxRange(selection) > NSMaxRange(range), NSMaxRange(part) == NSMaxRange(range) {
+      rect.size.width += min(5, max(0, box.width - rect.maxX))
+    }
     return rect.offsetBy(dx: box.minX, dy: box.minY)
   }
 
@@ -130,9 +141,21 @@ struct PageRow {
       Reading.code.setFill()
       box.fill()
     }
+    if let language {
+      drawCodeHeader(language)
+      return
+    }
     if let heading { editor.drawFold(heading, control) }
     if let table {
-      table.draw(in: box, header: kind == "header")
+      let local = selection.flatMap { selection -> NSRange? in
+        let part = NSIntersectionRange(selection, range)
+        guard part.length > 0, part != range else { return nil }
+        return NSMakeRange(part.location - range.location, part.length)
+      }
+      context.saveGState()
+      context.clip(to: box.insetBy(dx: -0.5, dy: -0.5))
+      table.draw(in: tableBox, header: kind == "header", selection: local)
+      context.restoreGState()
       return
     }
     if kind == "quote" {
@@ -176,7 +199,10 @@ struct PageRow {
 }
 
 extension PageView {
-  func layoutRow(_ raw: String, range: NSRange, box: CGRect, heading: Heading?, code: Bool)
+  func layoutRow(
+    _ raw: String, range: NSRange, box: CGRect, heading: Heading?, code: Bool,
+    viewport: TableViewport? = nil
+  )
     -> PageRow
   {
     let e = editor
@@ -184,7 +210,9 @@ extension PageView {
     var row = PageRow(range: NSMakeRange(0, range.length), box: box, heading: heading, code: code)
     let store = NSTextStorage(string: raw, attributes: e.plain)
     if range.length < 16384 {
-      e.style(row.range, store, preload: false, readingWidth: w, sourceOffset: range.location)
+      e.style(
+        row.range, store, preload: false, readingWidth: w, sourceOffset: range.location,
+        viewport: viewport)
     }
     row.kind = store.attribute(.decoration, at: 0, effectiveRange: nil) as? String ?? ""
     switch row.kind {
@@ -195,8 +223,19 @@ extension PageView {
       row.table = store.attribute(.tableCells, at: 0, effectiveRange: nil) as? TableCells
       row.box.size.height = row.table?.height ?? 30
     case "divider": row.box.size.height = 2
+    case "fence" where session.index.openingFence(range.location) == range.location:
+      row.language = String(
+        raw.trimmingCharacters(in: .whitespaces).dropFirst(3)
+          .split(whereSeparator: { $0.isWhitespace }).first ?? "")
+      row.box.size.height = 32
     case "rule", "fence": row.box.size.height = 12
-    default: row.typeset(store, size: e.size)
+    default:
+      if raw.contains("](") {
+        store.enumerateAttribute(.readingLink, in: row.range) { value, r, _ in
+          if let url = value as? String { row.links.append((r, url)) }
+        }
+      }
+      row.typeset(store, size: e.size)
     }
     row.range = range
     return row
@@ -211,6 +250,7 @@ extension PageView {
     var y: CGFloat = 42
     var i = 0
     var result = [PageRow]()
+    var viewport: TableViewport?
     var nextCache = [RowKey: PageRow]()
     var hidden = e.hiddenSections.makeIterator()
     var fold = hidden.next()
@@ -230,15 +270,23 @@ extension PageView {
       row.code = session.index.code(i)
       if range.length > 0 {
         let raw = text.substring(with: range)
-        let language = session.index.openingFence(i).map {
-          text.substring(with: text.lineRange(for: NSMakeRange($0, 0)))
+        let language = session.index.openingFence(i).map { opening in
+          (opening == i ? "open:" : "body:")
+            + text.substring(with: text.lineRange(for: NSMakeRange(opening, 0)))
         }
         let table = raw.contains("|") ? e.tableKind(range, raw) : nil
+        if let table, table.0 == "header" {
+          viewport = TableViewport(
+            text: text, start: i, divider: table.1, available: w, size: e.size)
+        } else if table == nil {
+          viewport = nil
+        }
         let key = RowKey(
           bytes: Data(raw.utf8), width: w, size: e.size, first: i == 0, language: language,
-          table: table.map { $0.0 + $0.1 })
+          table: table.map { $0.0 + $0.1 }, weights: viewport?.weights)
         if let hit = nextCache[key] ?? cache[key], hit.code == row.code {
           var reused = hit
+          reused.viewport = viewport
           reused.range = range
           reused.box.origin = row.box.origin
           reused.heading = row.heading
@@ -248,7 +296,9 @@ extension PageView {
           i = end
           continue
         }
-        row = layoutRow(raw, range: range, box: row.box, heading: row.heading, code: row.code)
+        row = layoutRow(
+          raw, range: range, box: row.box, heading: row.heading, code: row.code, viewport: viewport)
+        row.viewport = viewport
         if row.kind != "image" { nextCache[key] = row }
       }
       result.append(row)

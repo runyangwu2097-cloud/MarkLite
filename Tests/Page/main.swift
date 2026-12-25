@@ -168,6 +168,25 @@ func click(_ p: NSPoint, _ count: Int, _ flags: NSEvent.ModifierFlags = []) {
     windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: count, pressure: 1)!
   page.mouseDown(with: event)
 }
+if let row = page.rows.first(where: { $0.kind == "row" }), let table = row.table {
+  page.restore((row.range.location, 20))
+  let point = CGPoint(x: row.box.minX + 13, y: row.box.minY + 17)
+  click(point, 2)
+  require(page.selection.length > 0 && page.selection.length < row.range.length, "guide table word")
+  click(point, 3)
+  require(page.selection == row.range, "guide table row")
+  require(table.widths.count >= 2)
+  print("PASS guide table word and row", page.rows.filter { $0.table != nil }.count)
+}
+let clipboard = NSPasteboard.withUniqueName()
+for row in page.rows where row.language != nil {
+  guard let text = page.codeText(at: row.range.location), !text.isEmpty else { continue }
+  page.copyCode(at: row.range.location, to: clipboard)
+  require(clipboard.string(forType: .string) == text)
+}
+clipboard.releaseGlobally()
+print("PASS private code copy", page.rows.filter { $0.language != nil }.count)
+page.restore((offset, 20))
 let targetRow = page.rows[page.index(offset: offset)]
 let pt = CGPoint(x: targetRow.box.minX + 44, y: targetRow.box.minY + 10)
 click(pt, 1)
@@ -217,6 +236,16 @@ if let image = images.first {
   let options = page.menu(for: context)!
   let action = options.indexOfItem(withTitle: tr("Preview Image", "预览图片"))
   require(action >= 0)
+  for title in [
+    tr("Copy Image", "复制图片"), tr("Show in Finder", "在 Finder 中显示"),
+    tr("Open in Preview", "用预览打开"),
+  ] { require(options.indexOfItem(withTitle: title) >= 0) }
+  let privateBoard = NSPasteboard.withUniqueName()
+  page.copyImage(image.image!, to: privateBoard)
+  let timeout = Date(timeIntervalSinceNow: 5)
+  while privateBoard.types?.isEmpty != false && Date() < timeout { pump() }
+  require(NSImage(pasteboard: privateBoard) != nil, "private image copy")
+  privateBoard.releaseGlobally()
   let top = page.visibleRect.minY
   options.performActionForItem(at: action)
   guard let overlay = w.contentView?.subviews.compactMap({ $0 as? ImagePreview }).first else {
@@ -355,6 +384,27 @@ require(
   }, "external reload anchor")
 e.reloadPreservingPosition(String(decoding: source, as: UTF8.self))
 require(Data(e.string.utf8) == source)
+if let h = e.index.outline.last(where: { e.section($0).length > 0 }) {
+  e.toggleHeading(h)
+  page.rebuild()
+  page.scroll(CGPoint(x: 0, y: page.bounds.height * 0.4))
+  let saved = page.anchor()
+  d.rememberReading()
+  let reopened = MarkDocument()
+  try reopened.read(from: source, ofType: "Markdown")
+  reopened.fileURL = input
+  reopened.makeWindowControllers()
+  reopened.editor.window?.setContentSize(w.contentLayoutRect.size)
+  reopened.editor.window?.layoutIfNeeded()
+  pump(0.2)
+  reopened.showPage(position: reopened.rememberedPosition())
+  pump(0.2)
+  let restored = reopened.page.anchor()
+  require(!reopened.editor.window!.isVisible && reopened.editor.folded.contains(h.offset))
+  require(restored.0 == saved.0 && abs(restored.1 - saved.1) <= 1, "reopen anchor")
+  reopened.close()
+  print("PASS reopened guide reading position and folds")
+}
 d.close()
 print("PASS independent reading and native composition")
 let big = MarkDocument()

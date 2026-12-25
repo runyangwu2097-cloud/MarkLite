@@ -92,7 +92,7 @@ extension Editor {
   }
   func style(
     _ line: NSRange, _ store: NSTextStorage, preload: Bool, readingWidth: CGFloat? = nil,
-    sourceOffset: Int? = nil
+    sourceOffset: Int? = nil, viewport: TableViewport? = nil
   ) {
     // A local layout buffer uses zero-based attribute ranges. Structure still
     // belongs to the original document, even when the row starts at zero.
@@ -148,7 +148,8 @@ extension Editor {
           return
         }
         if let cells = TableCells(
-          row: value, divider: divider, width: inkWidth, pointSize: size, header: kind == "header")
+          row: value, divider: divider, width: viewport?.width ?? inkWidth, pointSize: size,
+          header: kind == "header", hints: viewport?.weights)
         {
           decorate(store, kind, line, height: cells.height)
           store.addAttribute(.tableCells, value: cells, range: line)
@@ -232,6 +233,15 @@ extension Editor {
         store.addAttributes([.foregroundColor: Reading.accent, .underlineStyle: 1], range: r)
         let tail = content.range(of: "](", options: [], range: r)
         if !touches(r), tail.location != NSNotFound {
+          if readingWidth != nil, tail.location > r.location + 1, NSMaxRange(tail) < NSMaxRange(r) {
+            let url = content.substring(
+              with: NSMakeRange(NSMaxRange(tail), NSMaxRange(r) - NSMaxRange(tail) - 1))
+            if !url.isEmpty && !url.contains(":") {
+              store.addAttribute(
+                .readingLink, value: url,
+                range: NSMakeRange(r.location + 1, tail.location - r.location - 1))
+            }
+          }
           conceal(store, NSMakeRange(r.location, 1))
           conceal(store, NSMakeRange(tail.location, NSMaxRange(r) - tail.location))
         }

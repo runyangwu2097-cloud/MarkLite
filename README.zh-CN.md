@@ -1,10 +1,17 @@
 # MarkLite
 
-[English](README.md) · [使用指南](docs/guide.zh-CN.md) · [更新说明](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.3)
+[English](README.md) · [使用指南](docs/guide.zh-CN.md) · [更新说明](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.4)
 
 MarkLite 是一款 macOS 原生 Markdown 编辑器。居中写作，沿大纲阅读长文，双击放大流程图。文档保存在本地，无需账号，可离线使用。
 
-**[下载 MarkLite 0.5.3 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.zip) · [DMG 校验值](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.dmg.sha256) · [ZIP 校验值](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.zip.sha256) · [历史版本](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+**[下载 MarkLite 0.5.4 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.zip) · [DMG 校验值](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.dmg.sha256) · [ZIP 校验值](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.zip.sha256) · [历史版本](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+
+## 0.5.4 新功能
+
+- 在表格中双击选词，三击选中整行。拖动跨单元格选择，复制时用制表符分列。列宽根据内容调整，宽表可左右滑动或按住 Shift 滚动。
+- 代码块显示标注的语言，点击「复制」即可复制代码正文。右键图片可复制、在 Finder 中显示或用「预览」打开。
+- 点击标题链接跳转到文内章节，也可通过相对路径打开同目录及子目录下的 Markdown 文档。以阅读模式关闭文档后，重新打开时恢复阅读位置和折叠章节。本机保留最近 64 个文件的阅读记录。
+- 图片预加载范围随滚动方向和速度调整。
 
 ## 安装与更新
 
@@ -35,7 +42,7 @@ brew uninstall --cask marklite
 **首次打开。** 三种安装方式均采用临时签名，未经 Apple 公证，macOS 可能拦截。请确认来源可信，并将安装包与对应的 .sha256 文件放在同一目录，在该目录中运行以下命令。ZIP 用户请将 dmg 换为 zip。
 
 ```sh
-shasum -a 256 -c MarkLite-0.5.3-arm64.dmg.sha256
+shasum -a 256 -c MarkLite-0.5.4-arm64.dmg.sha256
 ```
 
 校验失败请勿运行。校验值只能确认文件是否一致。若已核实来源且 macOS 提示无法验证开发者，请参阅 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。不要关闭系统安全保护。
@@ -53,7 +60,7 @@ shasum -a 256 -c MarkLite-0.5.3-arm64.dmg.sha256
 
 普通段落单独排版，图片优先加载可见区域，再沿滚动方向预加载。点击大纲时，目标标题保持高亮，手动滚动后恢复跟随。
 
-在 0.5.2 的一次[隐藏窗口测试](Tests/Page/main.swift)中，连续编辑一万行文档靠前的段落 10 次，退出编辑的处理耗时中位数为 **0.22 毫秒**。另一份含图文档的 1,300 次滚动采样中，未检测到位置漂移或大纲错选，29 次采样间隔超过 16.67 毫秒。实际显示帧率因设备和文档而异。
+在 0.5.4 的一次[隐藏窗口测试](Tests/Page/main.swift)中，连续编辑一万行文档靠前的段落 10 次，退出编辑的处理耗时中位数为 **0.22 毫秒**。另一份含图文档的 1,300 次滚动采样中，未检测到位置漂移或大纲错选，6 次采样间隔超过 16.67 毫秒。实际显示帧率因设备和文档而异。
 
 ## 阅读与编辑
 

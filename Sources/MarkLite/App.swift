@@ -213,6 +213,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       d.page.schedule()
     }
   }
+  func applicationWillTerminate(_ notification: Notification) {
+    for case let doc as MarkDocument in docs.documents { doc.rememberReading() }
+  }
   func applicationDidFinishLaunching(_ notification: Notification) {
     pressure.setEventHandler { [weak self] in
       for case let d as MarkDocument in self?.docs.documents ?? [] {

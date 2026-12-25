@@ -6,7 +6,18 @@ final class PageScroll: NSScrollView {
     (documentView as? PageView)?.moved()
   }
   override func scrollWheel(with event: NSEvent) {
-    (documentView as? PageView)?.cancelMotion()
+    if let page = documentView as? PageView {
+      page.cancelMotion()
+      let shift = event.modifierFlags.contains(.shift)
+      let dx = shift && event.scrollingDeltaX == 0 ? event.scrollingDeltaY : event.scrollingDeltaX
+      if dx != 0, shift || abs(dx) > abs(event.scrollingDeltaY),
+        page.panTable(
+          at: page.convert(event.locationInWindow, from: nil),
+          by: -dx * (event.hasPreciseScrollingDeltas ? 1 : 24))
+      {
+        return
+      }
+    }
     super.scrollWheel(with: event)
   }
 }
@@ -37,6 +48,7 @@ final class PageView: NSView {
   private var loadedWidth: CGFloat = 0
   var originalHeight: CGFloat = 0
   var revision: UInt = 0
+  private var pendingLink: String?
   var dragStart: Int?
   var readingSelection: NSRange? {
     didSet { if oldValue != readingSelection { needsDisplay = true } }
@@ -51,6 +63,16 @@ final class PageView: NSView {
   override var isOpaque: Bool { true }
   override var acceptsFirstResponder: Bool { true }
   var shown: Bool { enclosingScrollView?.isHidden == false }
+  func panTable(at p: CGPoint, by delta: CGFloat) -> Bool {
+    guard !rows.isEmpty, input == nil else { return false }
+    let row = rows[index(at: p.y)]
+    guard row.box.contains(p), let viewport = row.viewport, viewport.width > row.box.width else {
+      return false
+    }
+    viewport.move(by: delta, visible: row.box.width)
+    needsDisplay = true
+    return true
+  }
   func index(at y: CGFloat) -> Int {
     var l = 0
     var h = rows.count
@@ -153,6 +175,11 @@ final class PageView: NSView {
     for i in imageRows.nearby(rect, in: rows) {
       // Don't fill the serial decoder queue with speculative work during a fling.
       if waiting.count >= 2 && !rows[i].box.intersects(rect) { break }
+      if !session.images.hasPreviewRoom,
+        !rows[i].box.intersects(rect.insetBy(dx: 0, dy: -rect.height))
+      {
+        continue
+      }
       request(rows[i])
     }
   }
@@ -239,7 +266,15 @@ final class PageView: NSView {
       } else {
         row.draw(context, editor, clip: dirtyRect, selection: readingSelection)
       }
+      if row.lines.isEmpty, row.range.length == 0, let readingSelection,
+        NSLocationInRange(row.range.location, readingSelection)
+      {
+        NSColor.selectedTextBackgroundColor.withAlphaComponent(0.72).setFill()
+        CGRect(x: row.box.minX + row.indent, y: row.box.minY, width: 5, height: row.box.height)
+          .fill()
+      }
       if row.lines.isEmpty, let readingSelection,
+        row.table == nil || NSIntersectionRange(row.range, readingSelection) == row.range,
         NSIntersectionRange(row.range, readingSelection).length > 0
       {
         NSColor.selectedTextBackgroundColor.withAlphaComponent(0.42).setFill()
@@ -325,6 +360,7 @@ final class PageView: NSView {
   override func mouseDown(with event: NSEvent) {
     cancelMotion()
     guard !rows.isEmpty, !editor.composing else { return }
+    pendingLink = nil
     let p = convert(event.locationInWindow, from: nil)
     let row = rows[index(at: p.y)]
     let offset = row.offset(p)
@@ -341,6 +377,13 @@ final class PageView: NSView {
     if event.modifierFlags.contains(.command) {
       beginEditing(at: offset)
       return
+    }
+    if row.language != nil, row.copyButton.contains(p) {
+      if event.clickCount == 1 { copyCode(at: row.range.location, to: .general) }
+      return
+    }
+    if event.clickCount == 1, !event.modifierFlags.contains(.shift) {
+      pendingLink = row.link(at: p)
     }
     if row.kind == "image", let url = row.image {
       if session.images.hasFailed(url) {
@@ -364,6 +407,10 @@ final class PageView: NSView {
       guard range.length > 0, NSMaxRange(range) <= session.content.length else { return }
       if event.clickCount >= 3 {
         readingSelection = range
+      } else if let table = row.table {
+        if let word = table.word(at: p, in: row.tableBox), NSMaxRange(word) <= range.length {
+          readingSelection = NSMakeRange(range.location + word.location, word.length)
+        }
       } else if !row.lines.isEmpty {
         let text = session.content.substring(with: range)
         let index = min(range.length - 1, max(0, row.offset(p, character: true) - range.location))
@@ -381,18 +428,54 @@ final class PageView: NSView {
   }
   override func mouseDragged(with event: NSEvent) {
     guard let start = dragStart, !rows.isEmpty, input == nil else { return }
+    pendingLink = nil
+    autoscroll(with: event)
     let point = convert(event.locationInWindow, from: nil)
-    let end = rows[index(at: point.y)].offset(point)
+    let row = rows[index(at: point.y)]
+    if let viewport = row.viewport, viewport.width > row.box.width,
+      rows[index(offset: start)].viewport === viewport
+    {
+      let dx = point.x < row.box.minX ? -16 : (point.x > row.box.maxX ? 16 : 0)
+      if dx != 0 {
+        viewport.move(by: CGFloat(dx), visible: row.box.width)
+        needsDisplay = true
+      }
+    }
+    let end = row.offset(point)
     readingSelection = NSMakeRange(min(start, end), abs(start - end))
+  }
+  func copyText(_ r: NSRange) -> String {
+    guard !rows.isEmpty, r.length > 0, NSMaxRange(r) <= session.content.length else { return "" }
+    let first = index(offset: r.location)
+    let last = index(offset: NSMaxRange(r) - 1)
+    if rows[first].table != nil, rows[last].table != nil,
+      rows[first].viewport === rows[last].viewport, r != rows[first].range
+    {
+      return rows[first...last].compactMap { row -> String? in
+        guard let table = row.table else { return nil }
+        let part = NSIntersectionRange(row.range, r)
+        guard part.length > 0 else { return nil }
+        return table.visibleText(in: NSMakeRange(part.location - row.range.location, part.length))
+      }.joined(separator: "\n")
+    }
+    return session.content.substring(with: r)
   }
   @objc func copy(_ sender: Any?) {
     guard let r = readingSelection, r.length > 0, NSMaxRange(r) <= session.content.length else {
       return
     }
     NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(session.content.substring(with: r), forType: .string)
+    NSPasteboard.general.setString(copyText(r), forType: .string)
   }
-  override func mouseUp(with event: NSEvent) { dragStart = nil }
+  override func mouseUp(with event: NSEvent) {
+    defer {
+      dragStart = nil
+      pendingLink = nil
+    }
+    guard let pendingLink, dragStart != nil, !rows.isEmpty else { return }
+    let p = convert(event.locationInWindow, from: nil)
+    if rows[index(at: p.y)].link(at: p) == pendingLink { follow(pendingLink) }
+  }
   @objc func paste(_ sender: Any?) {
     fullEditor(selection)
     editor.paste(sender)
@@ -433,7 +516,7 @@ extension MarkDocument {
   override func showWindows() {
     page.owner = self
     super.showWindows()
-    if editor.previewing && !page.shown { showPage() }
+    if editor.previewing && !page.shown { showPage(position: rememberedPosition()) }
   }
   func showPage(position: (Int, CGFloat)? = nil) {
     guard !editor.source, !editor.composing, let body = scroll.superview else { return }

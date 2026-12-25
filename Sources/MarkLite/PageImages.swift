@@ -20,10 +20,15 @@ struct PageImages {
 
   mutating func nearby(_ rect: CGRect, in rows: PageRows) -> [Int] {
     guard !ordered.isEmpty else { return [] }
+    // Lead fast scrolling by about 200 ms at 120 Hz, without extending
+    // the look-behind window or queuing a whole document after a jump.
+    let step = abs(rect.minY - previousTop)
+    let lead =
+      step < rect.height ? min(rect.height * 6, max(rect.height * 2, step * 24)) : rect.height * 2
     if rect.minY != previousTop { descending = rect.minY > previousTop }
     previousTop = rect.minY
-    let start = rect.minY - rect.height * (descending ? 1 : 2)
-    let end = rect.maxY + rect.height * (descending ? 2 : 1)
+    let start = rect.minY - (descending ? rect.height : lead)
+    let end = rect.maxY + (descending ? lead : rect.height)
     var l = 0
     var h = ordered.count
     while l < h {

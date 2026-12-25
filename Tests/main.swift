@@ -58,7 +58,9 @@ let menuApp = App()
 menuApp.applicationWillFinishLaunching(
   Notification(name: NSApplication.willFinishLaunchingNotification))
 let items = NSApp.mainMenu!.items.flatMap { $0.submenu?.items ?? [] }
-require(items.contains { $0.action == #selector(App.checkForUpdates(_:)) && $0.target === menuApp }, "update menu")
+require(
+  items.contains { $0.action == #selector(App.checkForUpdates(_:)) && $0.target === menuApp },
+  "update menu")
 for key in ["s", "n", "o", "w", "z", "b", "i", "k", "f", "/", "0", "6", "+", "-"] {
   require(items.contains { $0.keyEquivalent == key })
 }
@@ -651,18 +653,39 @@ print("PASS inline backgrounds follow visible glyphs across line wraps")
 
 func checkPageClicks() {
   let document = MarkDocument()
-  document.initial = "# 标题\n- [ ] 待办事项\n普通文字内容\n"
+  document.initial =
+    "# 标题\n- [ ] 待办事项\n普通文字内容\n\n| Name | Value |\n| --- | --- |\n| **Hello** | 中文<br>`Health` |\n"
   document.makeWindowControllers()
   document.editor.leaveMarkup(nil)
   document.showPage()
   let page = document.page
   require(page.window?.isVisible == false)
-  func event(_ p: NSPoint, _ type: NSEvent.EventType = .leftMouseDown) -> NSEvent {
+  func event(_ p: NSPoint, _ type: NSEvent.EventType = .leftMouseDown, clicks: Int = 1) -> NSEvent {
     NSEvent.mouseEvent(
       with: type, location: page.convert(p, to: nil), modifierFlags: [], timestamp: 0,
-      windowNumber: page.window!.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+      windowNumber: page.window!.windowNumber, context: nil, eventNumber: 1, clickCount: clicks,
       pressure: 1)!
   }
+  page.rows = PageRows(page.compose(width: 800))
+  let row = page.rows.first { $0.kind == "row" }!
+  let table = row.table!
+  let chinese = CGPoint(x: row.box.minX + table.widths[0] + 12, y: row.box.minY + 16)
+  page.mouseDown(with: event(chinese, clicks: 2))
+  require(
+    page.selection.length > 0
+      && NSLocationInRange(
+        page.selection.location, (document.editor.string as NSString).range(of: "中文")),
+    "Chinese cell")
+  let point = CGPoint(x: row.box.minX + table.widths[0] + 12, y: row.box.maxY - 16)
+  page.mouseDown(with: event(point, clicks: 2))
+  require(
+    (document.editor.string as NSString).substring(with: page.selection) == "Health",
+    "table code after break")
+  page.mouseDown(with: event(CGPoint(x: row.box.minX + 13, y: row.box.minY + 16), clicks: 2))
+  require(
+    (document.editor.string as NSString).substring(with: page.selection) == "Hello", "bold cell")
+  page.mouseDown(with: event(point, clicks: 3))
+  require(page.selection == row.range && page.input == nil, "triple click table row")
   let box = page.rows[2].box
   page.mouseDown(with: event(CGPoint(x: box.minX + 1, y: box.minY + 10)))
   page.mouseDragged(with: event(CGPoint(x: box.minX + 60, y: box.minY + 10), .leftMouseDragged))
@@ -846,3 +869,62 @@ func checkReadingMenu() {
 }
 checkReadingMenu()
 print("PASS contextual formatting, tasks, folds, selection geometry and finish editing")
+
+@MainActor func checkReadingActions() throws {
+  let document = MarkDocument()
+  document.initial = """
+    # 标题 A
+    [章节](#标题-a) [文档](notes%20one.md#ref)
+    | A | B | C | D |
+    | --- | --- | --- | --- |
+    | **Hi** | 中文 | | long description of this item |
+    | word | 文字 | | `Value` |
+
+    ```swift
+    let name = "中文"
+    ```
+    ## 标题 A
+    正文
+    """
+  document.makeWindowControllers()
+  document.editor.leaveMarkup(nil)
+  document.showPage()
+  defer { document.close() }
+  let page = document.page
+  page.rows = PageRows(page.compose(width: 340))
+  let link = page.rows[1]
+  require(link.links.map { $0.1 } == ["#标题-a", "notes%20one.md#ref"])
+  require(link.link(at: CGPoint(x: link.box.minX + 6, y: link.box.minY + 10)) == "#标题-a")
+  let index = document.session.index
+  require(index.anchorOffset("标题-a") == 0)
+  require(index.anchorOffset("标题-a-1") == index.outline.last!.offset)
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  try Data().write(to: root.appendingPathComponent("notes one.md"))
+  require(PageView.markdownURL("notes%20one.md", base: root)?.lastPathComponent == "notes one.md")
+  require(PageView.markdownURL("../outside.md", base: root) == nil)
+  require(PageView.markdownURL("file:///tmp/test.md", base: root) == nil)
+  let header = page.rows[2]
+  let first = page.rows[4]
+  let second = page.rows[5]
+  require(header.table!.widths == first.table!.widths && header.viewport === second.viewport)
+  require(page.panTable(at: CGPoint(x: first.box.midX, y: first.box.midY), by: 1000))
+  require(first.tableBox.minX < first.box.minX && link.tableBox == link.box)
+  let target = CGPoint(x: second.box.maxX - second.table!.widths[3] + 12, y: second.box.minY + 15)
+  let hit = second.table!.word(at: target, in: second.tableBox)!
+  let source = document.session.content
+  require((source.substring(with: second.range) as NSString).substring(with: hit) == "Value")
+  let start = source.range(of: "Hi").location
+  let end = NSMaxRange(source.range(of: "Value"))
+  let text = page.copyText(NSMakeRange(start, end - start))
+  require(text == "Hi\t中文\t\tlong description of this item\nword\t文字\t\tValue", "copy table cells")
+  let wide = page.compose(width: 900)
+  require(wide[4].table!.widths[3] > wide[4].table!.widths[0])
+  let block = page.rows.first { $0.language == "swift" }!
+  require(page.codeText(at: block.range.location) == "let name = \"中文\"\n")
+  require(page.rows.filter { $0.language != nil }.count == 1)
+  require(!page.window!.isVisible)
+}
+try MainActor.assumeIsolated { try checkReadingActions() }
+print("PASS table pan, multi-cell copy, code blocks, heading and local document links")

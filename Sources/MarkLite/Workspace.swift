@@ -307,6 +307,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     }
   }
   override func close() {
+    rememberReading()
     page.cancelMotion()
     page.detach()
     page.owner = nil

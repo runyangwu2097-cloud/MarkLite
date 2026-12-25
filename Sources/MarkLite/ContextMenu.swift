@@ -82,7 +82,12 @@ extension PageView {
     }
     if row.image != nil {
       add(tr("Preview Image", "预览图片"), #selector(previewHere(_:)))
-    } else if !row.code && row.table == nil && row.kind != "divider" {
+      add(tr("Copy Image", "复制图片"), #selector(copyImageHere(_:)))
+      add(tr("Show in Finder", "在 Finder 中显示"), #selector(revealImageHere(_:)))
+      add(tr("Open in Preview", "用预览打开"), #selector(openImageHere(_:)))
+    } else if row.code {
+      add(tr("Copy Code", "复制代码"), #selector(copyBlockHere(_:)))
+    } else if row.table == nil && row.kind != "divider" {
       editor.addFormatMenu(to: menu, range: target)
     }
     if row.kind == "todo" || row.kind == "done" {
@@ -118,6 +123,44 @@ extension PageView {
     else { return nil }
     let row = rows[index(offset: item.tag)]
     return row.range.location == item.tag ? row : nil
+  }
+  @objc private func copyBlockHere(_ item: NSMenuItem) {
+    guard let row = clickedRow(item), let start = session.index.openingFence(row.range.location)
+    else { return }
+    copyCode(at: start, to: .general)
+  }
+  @objc private func copyImageHere(_ item: NSMenuItem) {
+    guard let url = clickedRow(item)?.image else { return }
+    copyImage(url, to: .general)
+  }
+  func copyImage(_ url: URL, to board: NSPasteboard) {
+    let change = board.changeCount
+    DispatchQueue.global(qos: .userInitiated).async {
+      let bitmap = Images.thumbnail(url, pixels: 4096)
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.owner != nil, board.changeCount == change else { return }
+        guard let bitmap else {
+          self.owner?.external.notice(tr("Cannot load image", "无法加载图片"))
+          return
+        }
+        board.clearContents()
+        if board.writeObjects([NSImage(cgImage: bitmap, size: .zero)]) {
+          self.owner?.external.notice(tr("Image copied", "图片已复制"))
+        }
+      }
+    }
+  }
+  @objc private func revealImageHere(_ item: NSMenuItem) {
+    guard let url = clickedRow(item)?.image else { return }
+    NSWorkspace.shared.activateFileViewerSelecting([url])
+  }
+  @objc private func openImageHere(_ item: NSMenuItem) {
+    guard let url = clickedRow(item)?.image,
+      let preview = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview")
+    else { return }
+    NSWorkspace.shared.open([url], withApplicationAt: preview, configuration: .init()) { _, error in
+      if let error { DispatchQueue.main.async { NSApp.presentError(error) } }
+    }
   }
   @objc private func previewHere(_ item: NSMenuItem) {
     guard let url = clickedRow(item)?.image, let host = window?.contentView else { return }
