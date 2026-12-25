@@ -1,0 +1,6 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .build
+nice -n 17 swiftc Sources/MarkLite/UpdateCheck.swift Tests/MarkLiteTests/Check.swift Tests/Updates/main.swift -o .build/check-updates
+.build/check-updates "$@"

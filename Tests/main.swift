@@ -58,6 +58,7 @@ let menuApp = App()
 menuApp.applicationWillFinishLaunching(
   Notification(name: NSApplication.willFinishLaunchingNotification))
 let items = NSApp.mainMenu!.items.flatMap { $0.submenu?.items ?? [] }
+require(items.contains { $0.action == #selector(App.checkForUpdates(_:)) && $0.target === menuApp }, "update menu")
 for key in ["s", "n", "o", "w", "z", "b", "i", "k", "f", "/", "0", "6", "+", "-"] {
   require(items.contains { $0.keyEquivalent == key })
 }

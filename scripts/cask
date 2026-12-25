@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+# Generate the tap entry from a verified, versioned release asset.
+v=${1:?version}
+file=${2:?archive}
+[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+ext=${file##*.}
+[[ $ext == dmg || $ext == zip ]]
+[[ ${file##*/} == "MarkLite-$v-arm64.$ext" ]]
+sha=$(shasum -a 256 "$file" | awk '{print $1}')
+cat <<RUBY
+cask "marklite" do
+  version "$v"
+  sha256 "$sha"
+
+  url "https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v#{version}/MarkLite-#{version}-arm64.$ext"
+  name "MarkLite"
+  desc "Native Markdown editor for reading and editing local files"
+  homepage "https://github.com/runyangwu2097-cloud/MarkLite"
+
+  depends_on arch: :arm64
+  depends_on macos: :ventura
+
+  app "MarkLite.app"
+
+  caveats <<~EOS
+    MarkLite is ad hoc signed and not notarized by Apple.
+    Review the installation guide before first launch:
+    https://github.com/runyangwu2097-cloud/MarkLite#installation
+  EOS
+end
+RUBY

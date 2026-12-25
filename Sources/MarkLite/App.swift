@@ -2,6 +2,8 @@ import AppKit
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let docs = NSDocumentController.shared
+  private var checking = false
+  private weak var updateItem: NSMenuItem?
   private let launchedInChinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
   private var panelNotice: String? {
     guard launchedInChinese != InterfaceLanguage.usesChinese else { return nil }
@@ -43,6 +45,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       if action == "command" { i.target = self }
     }
     add(tr("About MarkLite", "关于 MarkLite"), "", "orderFrontStandardAboutPanel")
+    let check = m.addItem(
+      withTitle: updateTitle, action: #selector(checkForUpdates(_:)), keyEquivalent: "")
+    check.target = self
+    updateItem = check
     let languages = NSMenu(title: tr("Language", "语言"))
     m.addItem(withTitle: languages.title, action: nil, keyEquivalent: "").submenu = languages
     let selected = InterfaceLanguage.selected
@@ -226,5 +232,55 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #else
       restoreDrafts()
     #endif
+  }
+}
+
+extension App {
+  private var updateTitle: String {
+    checking ? tr("Checking for Updates…", "正在检查更新…") : tr("Check for Updates…", "检查更新…")
+  }
+
+  @MainActor @objc func checkForUpdates(_ sender: NSMenuItem) {
+    guard !checking,
+      let local = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    else { return }
+    checking = true
+    updateItem?.title = updateTitle
+    Task { @MainActor in
+      let alert = NSAlert()
+      var destination: URL?
+      do {
+        let remote = try await UpdateCheck.fetch()
+        if try UpdateCheck.newer(remote, than: local) {
+          alert.messageText = tr("MarkLite \(remote) is available", "发现新版本 MarkLite \(remote)")
+          alert.informativeText =
+            tr(
+              "You have \(local). Download the update from GitHub or quit MarkLite and upgrade with Homebrew.",
+              "当前版本为 \(local)。可前往 GitHub 下载，或退出 MarkLite 后使用 Homebrew 升级。")
+            + "\n\nbrew upgrade --cask runyangwu2097-cloud/tap/marklite"
+          destination = URL(string: UpdateCheck.releases + "/tag/v" + remote)
+        } else {
+          alert.messageText = tr("No updates available", "暂无可用更新")
+          alert.informativeText = tr("Installed version: \(local)", "当前版本为 \(local)")
+        }
+      } catch {
+        alert.messageText = tr("Couldn’t check for updates", "无法检查更新")
+        alert.informativeText = tr(
+          "Check your connection or view the latest release on GitHub.",
+          "请检查网络连接，或前往 GitHub 查看最新版本。")
+        destination = UpdateCheck.latest
+      }
+      checking = false
+      updateItem?.title = updateTitle
+      if destination != nil {
+        alert.addButton(withTitle: tr("View on GitHub", "前往 GitHub"))
+        alert.addButton(withTitle: tr("Cancel", "取消"))
+      } else {
+        alert.addButton(withTitle: tr("OK", "好"))
+      }
+      if alert.runModal() == .alertFirstButtonReturn, let destination {
+        NSWorkspace.shared.open(destination)
+      }
+    }
   }
 }

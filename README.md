@@ -1,16 +1,48 @@
 # MarkLite
 
-[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.2)
+[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.3)
 
 A native Markdown editor for Mac. Write in a single column, follow the outline through long documents and open diagrams for a closer look. MarkLite works offline with local files and requires no account.
 
-**[Download MarkLite 0.5.2 for Apple Silicon](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.2/MarkLite-0.5.2-arm64.zip)** · [SHA-256](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.2/MarkLite-0.5.2-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+**[Download MarkLite 0.5.3 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.zip) · [DMG checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.dmg.sha256) · [ZIP checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.3/MarkLite-0.5.3-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
 
-Requires macOS 13 or later. Unzip the download and drag **MarkLite.app** into Applications. The release uses an ad hoc signature and is not notarized by Apple. macOS may block it on first launch.
+## Installation
+
+Requires an Apple Silicon Mac running macOS 13 or later. Choose one installation method to avoid duplicate apps.
+
+**DMG or ZIP.** Open the DMG, drag MarkLite to Applications, eject the disk and launch MarkLite from Applications. Alternatively, unzip the ZIP and move the app to Applications. Save your work and quit before replacing an older copy.
+
+**Homebrew.** With [Homebrew](https://brew.sh/) installed, run the following command to install from the [project tap](https://github.com/runyangwu2097-cloud/homebrew-tap). If you installed manually, quit and move the old app out of Applications first.
+
+```sh
+brew install --cask runyangwu2097-cloud/tap/marklite
+```
+
+Quit MarkLite before upgrading.
+
+```sh
+brew update && brew upgrade --cask runyangwu2097-cloud/tap/marklite
+```
+
+To uninstall the app, run
+
+```sh
+brew uninstall --cask marklite
+```
+
+**Updates.** Choose **MarkLite → Check for Updates…** to look up the latest stable release on GitHub. The check runs only on request, sends no document contents and never installs or restarts the app.
+
+**First launch.** All three methods distribute an ad hoc signed app without Apple notarization. macOS may block it. Check the source and download the matching .sha256 file alongside the archive. In that folder, run the command below. For ZIP, replace dmg with zip.
+
+```sh
+shasum -a 256 -c MarkLite-0.5.3-arm64.dmg.sha256
+```
+
+Stop if verification fails. A checksum confirms only that the files match. If you trust the source and macOS cannot verify the developer, see [Apple’s guidance](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled.
 
 ![MarkLite 0.5.2 in light mode with the outline, a coastal illustration and a checklist](docs/v0.5.2/en-light.png)
 
-## What’s new in 0.5.2
+## Tips for working with Markdown
 
 - **Switch languages.** Choose **MarkLite → Language** to follow macOS or select English or Simplified Chinese. Menus, the sidebar and the status bar update immediately. Quit and reopen MarkLite to update system dialogs such as Open and Save. This setting affects only MarkLite.
 - **Right-click where you work.** Format selected text, add a link or change the heading level. Right-click a heading to fold it, an image to preview it or a task to toggle its status.
@@ -43,6 +75,7 @@ MarkLite uses Swift, AppKit, Core Text and TextKit 1. With Swift 5.9 or later an
 ```sh
 scripts/test
 scripts/language-test
+scripts/update-test
 scripts/integration
 scripts/stability
 scripts/build
@@ -55,9 +88,6 @@ open -a "$PWD/.build/MarkLite.app" Examples/海风来信.md
 
 - Run `scripts/benchmark` and `scripts/screenshots` in a logged-in graphical session. Use scripts/stability for invisible editor timings. An installed binary accepts --check-editor for an in-memory smoke test. Window capture requires screen recording permission.
 - `scripts/deploy` installs a development-signed copy under ~/Applications. To pin an identity set MARKLITE_ID. Increase CFBundleVersion on upgrades.
-- `scripts/package` builds a separate ad hoc signed ZIP and checksum for the host architecture. No Developer ID or notarization. Gatekeeper may block downloaded copies.
-- For authorized maintainers only, push the tested commit to main and run `scripts/release --notes .build/release-notes.md`. If post-upload verification fails, keep dist and rerun with `--verify-only` on the same commit. The script compares the tag, bytes, checksum, signature and version before deleting the two local assets.
-
-Use `scripts/deploy --keep-running` to leave an existing session open during a local upgrade. Restart to load the new build.
+- `scripts/package` builds an Apple Silicon DMG and ZIP with separate SHA-256 checksums. The release script verifies all four downloads before updating the Homebrew tap. See the [maintainer guide](docs/releasing.md).
 
 [MIT License](LICENSE)

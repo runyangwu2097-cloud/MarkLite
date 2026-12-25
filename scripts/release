@@ -2,22 +2,53 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=runyangwu2097-cloud/MarkLite
+tap=https://github.com/runyangwu2097-cloud/homebrew-tap.git
 v=$(plutil -extract CFBundleShortVersionString raw Info.plist)
-name=MarkLite-$v-$(uname -m).zip
+[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+name=MarkLite-$v-arm64
 tag=v$v
+assets=("dist/$name.dmg" "dist/$name.dmg.sha256" "dist/$name.zip" "dist/$name.zip.sha256")
+head=$(git rev-parse HEAD)
 test -z "$(git status --porcelain)"
-test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
-if [[ ${1:-} != --verify-only ]]; then
-  test "$1" = --notes && test -s "$2" || exit 1
-  scripts/test
-  scripts/package
-  gh release create "$tag" --repo "$repo" --target "$(git rev-parse HEAD)" --notes-file "$2" "dist/$name" "dist/$name.sha256"
-fi
+test "$head" = "$(git ls-remote origin refs/heads/main | cut -f1)"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-test "$(git rev-parse HEAD)" = "$(git ls-remote origin "refs/tags/$tag" | cut -f1)"
-gh release download "$tag" --repo "$repo" --dir "$tmp" --pattern "$name*"
-for f in "$name" "$name.sha256"; do cmp "dist/$f" "$tmp/$f"; done
-(cd "$tmp" && shasum -a 256 -c "$name.sha256")
-scripts/package-check "$tmp/$name"
-rm "dist/$name" "dist/$name.sha256"
+git clone -q --depth 1 "$tap" "$tmp/tap"
+if [[ ${1:-} != --verify-only ]]; then
+  [[ ${1:-} == --notes && -s ${2:-} ]] || exit 2
+  test -z "$(git ls-remote origin "refs/tags/$tag")"
+  scripts/test
+  scripts/update-test
+  scripts/language-test
+  scripts/integration
+  scripts/package
+  test -z "$(git status --porcelain)"
+  test "$head" = "$(git rev-parse HEAD)"
+  gh release create "$tag" --repo "$repo" --target "$head" --notes-file "$2" "${assets[@]}"
+fi
+test "$head" = "$(git ls-remote origin "refs/tags/$tag" | cut -f1)"
+gh release download "$tag" --repo "$repo" --dir "$tmp" --pattern "$name.*"
+for file in "${assets[@]}"; do cmp "$file" "$tmp/${file##*/}"; done
+for ext in dmg zip; do
+  (cd "$tmp"; shasum -a 256 -c "$name.$ext.sha256")
+  scripts/package-check "$tmp/$name.$ext"
+done
+# Never redirect the tap to a superseded release on a verification retry.
+test "$(gh release view --repo "$repo" --json tagName --jq .tagName)" = "$tag"
+cask=Casks/marklite.rb
+scripts/cask "$v" "$tmp/$name.dmg" > "$tmp/marklite.rb"
+(
+  cd "$tmp/tap"
+  test ! -L Casks && test ! -L "$cask" || exit 1
+  mkdir -p Casks
+  cp "$tmp/marklite.rb" "$cask"
+  git add -- "$cask"
+  if ! git diff --cached --quiet; then
+    git commit -m "Update MarkLite to $v"
+    git push origin HEAD:main
+  fi
+  git fetch -q origin main
+  git show "FETCH_HEAD:$cask" | cmp - "$tmp/marklite.rb"
+)
+rm "${assets[@]}"
+echo "Verified $tag, both archives, checksums and Homebrew tap."
