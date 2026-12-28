@@ -43,7 +43,7 @@ try doc.writeSafely(to: target, ofType: "Markdown", for: .saveAsOperation)
 let bytes = try Data(contentsOf: target)
 require(bytes == Data(e.string.utf8))
 print("PASS safe save")
-require(abs(doc.side.frame.width - 1080 * 302.5 / 1920) < 2)
+require(abs(doc.side.frame.width - 236) < 1, "default sidebar width at 1080 points, got \(doc.side.frame.width)")
 doc.toggleSide()
 doc.toggleSide()
 require(!doc.side.isHidden)
@@ -106,6 +106,8 @@ let original = live.initial
 live.makeWindowControllers()
 live.editor.window?.alphaValue = 0
 let v = live.editor
+require(abs(v.frame.width - live.scroll.contentSize.width) < 1 && v.inkWidth > 600,
+  "initial editor layout: \(v.frame.width), viewport \(live.scroll.contentSize.width), sidebar \(live.side.frame.width)")
 func hidden(_ i: Int) -> Bool {
   (v.textStorage!.attribute(.foregroundColor, at: i, effectiveRange: nil) as? NSColor)
     == NSColor.clear
