@@ -1,17 +1,17 @@
 # MarkLite
 
-[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.5.4)
+[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.9.2)
 
 A native Markdown editor for Mac. Write in a single column, follow the outline through long documents and open diagrams for a closer look. MarkLite works offline with local files and requires no account.
 
-**[Download MarkLite 0.5.4 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.zip) · [DMG checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.dmg.sha256) · [ZIP checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.5.4/MarkLite-0.5.4-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+**[Download MarkLite 0.9.2 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.zip) · [DMG checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.dmg.sha256) · [ZIP checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
 
-## What's new in 0.5.4
+## What's new in 0.9.2
 
-- Double-click a word in a table or triple-click to select the row. Drag across cells to copy tab-separated text. Column widths adapt to the contents. Swipe sideways or Shift-scroll over wide tables.
-- Fenced code blocks show the language when specified. Click **Copy** to get the code without the fences. Right-click an image to copy it, reveal it in Finder or open it in Preview.
-- Follow heading links or open relative Markdown links within the document folder and its subfolders. Close a file in reading mode to remember your place and folded sections. MarkLite keeps the last 64 records locally.
-- Image preloading adapts to the direction and speed of scrolling.
+- Open local project folders and switch documents in tabs. Each tab keeps its reading position and undo history.
+- Edit test maps directly in Markdown. Use Tab to add a child, Enter to add a sibling, and Option–Tab to add a module. Try the [login regression example](Examples/TestMap.md).
+- Filter by tag and status, update matching nodes in batches, and jump to the next failure. Module progress counts case titles only.
+- P0–P2 badges, module progress bars and full-height content accents appear on the canvas and in PNG and SVG exports.
 
 ## Installation
 
@@ -42,7 +42,7 @@ brew uninstall --cask marklite
 **First launch.** All three methods distribute an ad hoc signed app without Apple notarization. macOS may block it. Check the source and download the matching .sha256 file alongside the archive. In that folder, run the command below. For ZIP, replace dmg with zip.
 
 ```sh
-shasum -a 256 -c MarkLite-0.5.4-arm64.dmg.sha256
+shasum -a 256 -c MarkLite-0.9.2-arm64.dmg.sha256
 ```
 
 Stop if verification fails. A checksum confirms only that the files match. If you trust the source and macOS cannot verify the developer, see [Apple’s guidance](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled.
@@ -73,7 +73,11 @@ In one [hidden-window test](Tests/Page/main.swift) of 0.5.4, we edited a paragra
 
 ## Files and recovery
 
-Open a file with ⌘O, a folder with ⇧⌘O or a new tab with ⌘T. Save with ⌘S. Named documents auto-save after three idle seconds by default. MarkLite preserves supported encodings and line endings. MarkLite refreshes files and images when they change on disk. Press ⌘R to refresh manually. MarkLite preserves unsaved local edits and flags conflicts. Recovered drafts open as untitled documents.
+**Project sidebar.** Use ⇧⌘O to add one or more project folders. MarkLite remembers project paths and manually expanded folders locally. Removing a project from its context menu keeps its files on disk. Opening a file in Finder does not add a project.
+
+Click a document to open or reuse a tab in the current window. Switch tabs with Control-Tab or Control-Shift-Tab. The sidebar reveals and highlights the active file. Select a folder and press ⇧⌘N, use the new document button or choose New document here from its context menu. MarkLite adds .md when omitted and never overwrites a namesake.
+
+Open a file with ⌘O or a new tab with ⌘T. Save with ⌘S. Named documents auto-save after three idle seconds by default. MarkLite preserves supported encodings and line endings. MarkLite refreshes files and images when they change on disk. Press ⌘R to refresh manually. MarkLite preserves unsaved local edits and flags conflicts. Recovered drafts open as untitled documents.
 
 ## Build from source
 

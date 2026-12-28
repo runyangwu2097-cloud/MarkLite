@@ -2,6 +2,7 @@ import AppKit
 
 final class ParagraphInput: NSTextView {
   weak var page: PageView?
+  var needsSplit = false
   var initialTop: CGFloat?
   var localRevision: UInt?
   var depth = 0
@@ -101,7 +102,7 @@ extension PageView {
     let r = input.selectedRange()
     return NSMakeRange(rows[i].range.location + r.location, r.length)
   }
-  func edit(at offset: Int) {
+  func edit(at offset: Int, focus: Bool = true) {
     guard !editor.composing, !rows.isEmpty else { return }
     finish()
     let i = index(offset: offset)
@@ -148,7 +149,7 @@ extension PageView {
     active = i
     addSubview(field)
     field.page = self
-    window?.makeFirstResponder(field)
+    if focus { window?.makeFirstResponder(field) }
     resizeInput()
     restore(entryAnchor)
     if entryAnchor.0 == row.range.location { field.initialTop = visibleRect.minY }
@@ -236,12 +237,13 @@ extension PageView {
     syncInput()
     let caret = selection
     let old = (rows[visible].range.location, gap)
+    let needsSplit = input?.needsSplit == true
     let local = input?.localRevision == editor.revision
     window?.makeFirstResponder(self)
     detach()
     if NSMaxRange(caret) <= editor.content.length { editor.setSelectedRange(caret) }
     editor.leaveMarkup(nil)
-    if revision != editor.revision {
+    if needsSplit || revision != editor.revision {
       if local, reflowParagraph(i, anchor: old) { return }
       rebuild(at: old)
     } else {

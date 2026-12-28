@@ -73,7 +73,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     add(tr("New", "新建"), "n", "newDocument")
     add(tr("New Tab", "新建标签页"), "t", "command", .command, 15)
     add(tr("Open…", "打开…"), "o", "openDocument")
-    add(tr("Open Folder…", "打开文件夹…"), "o", "command", [.command, .shift], 10)
+    add(tr("Add Project…", "添加项目…"), "o", "command", [.command, .shift], 10)
+    add(tr("New Project Document…", "新建项目文档…"), "n", "command", [.command, .shift], 20)
     let recent = NSMenu(title: tr("Open Recent", "最近打开"))
     recent.delegate = self
     m.addItem(withTitle: recent.title, action: nil, keyEquivalent: "").submenu = recent
@@ -114,6 +115,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     add(tr("Smaller", "缩小"), "-", "command", .command, 14)
     m = menu(tr("Window", "窗口"))
     NSApp.windowsMenu = m
+    add(tr("Next Tab", "下一个标签页"), "\t", "command", .control, 21)
+    add(tr("Previous Tab", "上一个标签页"), "\t", "command", [.control, .shift], 22)
     add(tr("Minimize", "最小化"), "m", "performMiniaturize")
     add(tr("Zoom", "缩放"), "", "performZoom")
   }
@@ -150,7 +153,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       document.refreshLanguage()
     }
   }
-  @objc func command(_ sender: NSMenuItem) {
+  @MainActor func newTab() {
+    let current = doc
+    guard current?.editor.composing != true else { return }
+    do {
+      guard let other = try docs.openUntitledDocumentAndDisplay(false) as? MarkDocument else { return }
+      if other.windowControllers.isEmpty { other.makeWindowControllers() }
+      if let current { current.group.join(other) }
+      if other.group.selected === other && other.editor.window?.isVisible != true { other.showWindows() }
+    } catch { NSApp.presentError(error) }
+  }
+  @MainActor @objc func command(_ sender: NSMenuItem) {
     if sender.tag == 17 {
       let alert = NSAlert()
       alert.messageText = tr("Image subfolder", "图片子目录")
@@ -178,23 +191,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
       return
     }
-    if sender.tag == 15 {
-      let parent = doc?.editor.window
-      do {
-        guard let newDoc = try docs.openUntitledDocumentAndDisplay(true) as? MarkDocument else {
-          return
-        }
-        if let parent, let child = newDoc.editor.window, child !== parent,
-          !(parent.tabbedWindows ?? []).contains(child)
-        {
-          parent.addTabbedWindow(child, ordered: .above)
-          child.makeKeyAndOrderFront(nil)
-        }
-      } catch { NSApp.presentError(error) }
-      return
-    }
+    if sender.tag == 15 { newTab(); return }
     if sender.tag == 10 && doc == nil { docs.newDocument(nil) }
     guard let d = doc else { return }
+    if let map=d.mindMap, let kind=TopicKind(rawValue:sender.tag) {
+      map.convert(kind)
+      return
+    }
     let e = d.editor
     if d.page.shown && ((0...9).contains(sender.tag) || sender.tag == 16) {
       guard !e.composing else { return }
@@ -203,6 +206,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     switch sender.tag {
     case 0...9: e.applyFormat(sender.tag)
     case 10: d.folder()
+    case 21, 22:
+      let items = d.group.documents
+      if let i = items.firstIndex(where: { $0 === d }) {
+        d.group.join(items[(i + items.count + (sender.tag == 21 ? 1 : -1)) % items.count])
+      }
+    case 20: d.projects.newFile()
     case 19: d.refreshFromDisk(nil)
     case 11: d.switchMode()
     case 12: d.toggleSide()

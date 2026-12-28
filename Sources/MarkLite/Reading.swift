@@ -22,6 +22,27 @@ enum Reading {
   static let panel = pair(0xF5F5F4, 0x28292B)
 }
 final class WritingPane: NSView {
+  // A parked tab may have a different content size. Derive every frame from
+  // the current pane instead of accumulating autoresizing deltas on swaps.
+  override func resizeSubviews(withOldSize oldSize: NSSize) {
+    layoutDocument()
+  }
+
+  func layoutDocument() {
+    let top = max(0, bounds.height - 40)
+    let viewport = NSMakeRect(0, 31, bounds.width, max(0, top - 31))
+    for view in subviews {
+      let frame: NSRect
+      switch view {
+      case is DocumentStrip: frame = NSMakeRect(0, top, bounds.width, 40)
+      case is NSScrollView, is MindMap: frame = viewport
+      case is NSTextField: frame = NSMakeRect(14, 7, max(0, bounds.width - 28), 17)
+      default: continue
+      }
+      if view.frame != frame { view.frame = frame }
+    }
+  }
+
   override func draw(_ dirtyRect: NSRect) {
     Reading.paper.setFill()
     dirtyRect.fill()

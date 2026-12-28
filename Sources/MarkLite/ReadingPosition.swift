@@ -23,7 +23,12 @@ extension Editor {
     let pageAnchor = page?.shown == true ? page?.anchor() : nil
     let before = string as NSString
     let after = value as NSString
-    let caret = selectedRange()
+    // The backing text view does not own the caret during paragraph editing.
+    let field = page?.input
+    let resumeEditing = field != nil && pageAnchor != nil
+    let hadFocus = field != nil && window?.firstResponder === field
+    let caret = resumeEditing ? (page?.selection ?? selectedRange()) : selectedRange()
+    if resumeEditing { page?.detach() }
     let wasPreview = previewing
     let savedFolds = folded
     let origin = visibleRect.origin
@@ -84,7 +89,17 @@ extension Editor {
       scroll(NSPoint(x: origin.x, y: position))
       refresh()
     }
-    if let pageAnchor { page?.rebuild(at: (map(min(pageAnchor.0, before.length)), pageAnchor.1)) }
+    if let pageAnchor, let page {
+      page.rebuild(at: (map(min(pageAnchor.0, before.length)), pageAnchor.1))
+      if resumeEditing {
+        page.edit(at: start, focus: hadFocus)
+        if let field = page.input, let i = page.active {
+          let range = page.rows[i].range
+          let local = min(range.length, max(0, start - range.location))
+          field.setSelectedRange(NSMakeRange(local, min(range.length - local, max(0, end - start))))
+        }
+      }
+    }
     needsDisplay = true
   }
 }

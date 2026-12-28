@@ -111,11 +111,7 @@ final class PageView: NSView {
   }
   func rebuild(at point: (Int, CGFloat)? = nil) {
     guard !changing, owner != nil, let scroll = enclosingScrollView, shown else { return }
-    if let input, input.string.contains(where: { $0.isNewline }) {
-      guard !input.marked else { return }
-      finish()
-      return
-    }
+    guard input?.marked != true else { return }
     // A synchronous rebuild also satisfies any queued width/appearance update.
     pending = false
     changing = true
@@ -129,7 +125,28 @@ final class PageView: NSView {
       selectionStart = nil
       dragStart = nil
     }
-    rows = PageRows(compose(width: width))
+    // A native field can span several physical lines. Keep it as a single
+    // source range until explicit exit, even when resizing during an edit.
+    var composed = compose(width: width)
+    if let active, let input, input.string.contains(where: { $0.isNewline }) {
+      let range = rows[active].range
+      guard let first = composed.firstIndex(where: { $0.range.location == range.location }),
+        let last = composed.lastIndex(where: { NSMaxRange($0.range) == NSMaxRange(range) }),
+        last >= first
+      else {
+        changing = false
+        return
+      }
+      let top = composed[first].box.minY
+      let shift = composed[last].box.maxY - top - input.frame.height
+      let box = CGRect(
+        x: composed[first].box.minX, y: top,
+        width: composed[first].box.width, height: input.frame.height)
+      composed.replaceSubrange(first...last, with: [PageRow(range: range, box: box)])
+      for i in (first + 1)..<composed.count { composed[i].box.origin.y -= shift }
+      input.needsSplit = true
+    }
+    rows = PageRows(composed)
     input?.localRevision = nil
     layouts += 1
     revision = session.revision
@@ -515,6 +532,11 @@ final class PageView: NSView {
 extension MarkDocument {
   override func showWindows() {
     page.owner = self
+    if let active = group.selected, active !== self {
+      group.join(self)
+      if group.selected === self { editor.window?.makeKeyAndOrderFront(nil) }
+      return
+    }
     super.showWindows()
     if editor.previewing && !page.shown { showPage(position: rememberedPosition()) }
   }

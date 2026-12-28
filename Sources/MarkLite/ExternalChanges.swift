@@ -16,7 +16,7 @@ private struct Stamp: Equatable {
     size = info.st_size
   }
 }
-private final class FileSignal {
+final class FileSignal {
   let source: DispatchSourceFileSystemObject
   let id: ino_t
   init?(_ path: String, id: ino_t, changed: @escaping () -> Void) {
@@ -225,7 +225,6 @@ private final class FileSignal {
         doc.draftFailed = false
         if local != data {
           doc.undoManager?.removeAllActions()
-          doc.page.detach()
           doc.editor.reloadPreservingPosition(text)
           doc.syncOutline()
           doc.update()

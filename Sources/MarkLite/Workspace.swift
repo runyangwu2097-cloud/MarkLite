@@ -4,20 +4,79 @@ import CryptoKit
 class Node: NSObject {
   let url: URL
   let folder: Bool
-  init(_ url: URL) {
+  init(_ url: URL, directory: Bool? = nil) {
     self.url = url
-    folder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    folder =
+      directory ?? ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true)
   }
-  lazy var children: [Node] = {
+  // Follow only the current document's ancestors, never scan sibling folders.
+  func relativePath(to file: URL) -> [String]? {
+    func suffix(_ base: URL, _ target: URL) -> [String]? {
+      let parent = base.pathComponents
+      let path = target.pathComponents
+      guard path.count > parent.count, path.starts(with: parent) else { return nil }
+      return Array(path.dropFirst(parent.count))
+    }
+    return suffix(url.standardizedFileURL, file.standardizedFileURL)
+      ?? suffix(url.resolvingSymlinksInPath(), file.resolvingSymlinksInPath())
+  }
+
+  func branch(to file: URL, cachedOnly: Bool = false) -> [Node]? {
+    guard let parts = relativePath(to: file) else { return nil }
+    var branch = [Node]()
+    var parent = self
+    for part in parts {
+      guard parent.folder,
+        let child = (cachedOnly ? parent.listed : parent.children).first(where: {
+          $0.url.lastPathComponent == part
+        })
+      else { return nil }
+      branch.append(child)
+      parent = child
+    }
+    return parent.folder ? nil : branch
+  }
+
+  private var cache: [Node]?
+  var loaded: Bool { cache != nil }
+  var listed: [Node] { cache ?? [] }
+  var children: [Node] {
+    if let cache { return cache }
+    let initial = Self.list(url)
+    cache = initial
+    return initial
+  }
+  func invalidate() {
+    cache = nil
+  }
+  static func list(_ url: URL) -> [Node] {
     let urls =
       (try? FileManager.default.contentsOfDirectory(
         at: url, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
-    return urls.sorted {
-      $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
-    }.map(Node.init).filter {
+    return urls.map { entry in
+      let directory = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+      return Node(
+        url.appendingPathComponent(entry.lastPathComponent, isDirectory: directory),
+        directory: directory)
+    }.filter {
       $0.folder || ["md", "markdown", "txt"].contains($0.url.pathExtension.lowercased())
+    }.sorted {
+      $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent)
+        == .orderedAscending
     }
-  }()
+  }
+  func merge(_ fresh: [(URL, Bool)]) -> Bool {
+    let old = cache ?? []
+    if loaded && old.elementsEqual(fresh, by: { $0.url == $1.0 && $0.folder == $1.1 }) {
+      return false
+    }
+    let known = Dictionary(uniqueKeysWithValues: old.map { ($0.url, $0) })
+    cache = fresh.map { url, folder in
+      if let existing = known[url], existing.folder == folder { return existing }
+      return Node(url, directory: folder)
+    }
+    return true
+  }
 }
 final class Row: NSObject {
   var heading: Heading
@@ -28,6 +87,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   NSSplitViewDelegate, NSTextViewDelegate
 {
   let external = ExternalChanges()
+  var mindMap: MindMap?
   @objc func refreshFromDisk(_ sender: Any?) {
     guard fileURL != nil else {
       external.notice(tr("Save the document first", "请先保存文档"))
@@ -46,6 +106,8 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   var format = FileFormat()
   override var fileURL: URL? {
     didSet {
+      // NSDocument reassigns the same URL after an in-place save.
+      guard oldValue != fileURL else { return }
       editor.images.base = fileURL?.deletingLastPathComponent()
       if page.shown {
         page.resetImages()
@@ -53,8 +115,30 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       }
       editor.needsDisplay = true
       DispatchQueue.main.async { [weak self] in
-        if let self, self.protectionEnabled { self.external.start(self) }
+        guard let self, self.protectionEnabled else { return }
+        self.group.refresh()
+        if oldValue != nil || (self.root != nil && self.fileURL != nil) {
+          self.documentMoved(from: oldValue)
+        }
+        self.external.start(self)
       }
+    }
+  }
+  @MainActor private func documentMoved(from oldValue: URL?) {
+    if !projects.roots.isEmpty {
+      projects.stop()
+      projects.roots.removeAll()
+      if tabs.selectedSegment == 0 { reloadSidebar() }
+    } else if let root {
+      // Save As and renames invalidate the cached directory listing.
+      if let fileURL, root.relativePath(to: fileURL) == nil,
+        let oldValue, root.relativePath(to: oldValue) != nil
+      {
+        self.root = Node(fileURL.deletingLastPathComponent())
+      } else {
+        self.root = Node(root.url)
+      }
+      if tabs.selectedSegment == 0 { reloadSidebar() }
     }
   }
   var initial = ""
@@ -70,10 +154,13 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   let mode = NSSegmentedControl(
     labels: [tr("Live", "排版"), tr("Source", "源码")], trackingMode: .selectOne, target: nil,
     action: nil)
-  let tabs = NSSegmentedControl(
-    labels: [tr("Files", "文件"), tr("Outline", "大纲")], trackingMode: .selectOne, target: nil,
-    action: nil)
+  let tabs = SidebarTabs(frame: .zero)
+  let strip = DocumentStrip(frame: .zero)
+  var group = DocumentTabs()
+  weak var lastResponder: NSView?
+  let projects = ProjectSidebar()
   var root: Node?
+  private weak var currentFile: Node?
   var rows = [Row]()
   var sideRatio: CGFloat = 302.5 / 1920
   var sideWidth: CGFloat { max(156, min(380, split.bounds.width * sideRatio)) }
@@ -87,6 +174,8 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   }
 
   func refreshLanguage() {
+    group.refresh()
+    projects.localize()
     tabs.setLabel(tr("Files", "文件"), forSegment: 0)
     tabs.setLabel(tr("Outline", "大纲"), forSegment: 1)
     mode.setLabel(tr("Live", "排版"), forSegment: 0)
@@ -154,7 +243,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     #endif
     w.tabbingIdentifier = "MarkLite.Document"
     if NSApp.delegate is App {
-      w.tabbingMode = .preferred
+      w.tabbingMode = .disallowed
       protectionEnabled = true
     }
     w.animationBehavior = .none
@@ -186,7 +275,10 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     refresh.toolTip = label
     sidebarButton = button
     refreshButton = refresh
-    let stack = NSStackView(views: [button, refresh, mode])
+    let mapButton = NSButton(image: NSImage(systemSymbolName: "point.3.connected.trianglepath.dotted", accessibilityDescription: tr("Mind Map", "思维导图"))!, target: self, action: #selector(toggleMap))
+    mapButton.isBordered = false
+    mapButton.toolTip = tr("Toggle Mind Map", "切换思维导图")
+    let stack = NSStackView(views: [button, refresh, mapButton, mode])
     stack.spacing = 18
     stack.edgeInsets = NSEdgeInsets(top: 1, left: 6, bottom: 1, right: 14)
     stack.frame.size = stack.fittingSize
@@ -202,10 +294,8 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     side.frame = NSMakeRect(0, 0, 232, 740)
     tabs.frame = NSMakeRect(12, 694, 194, 28)
     tabs.autoresizingMask = [.width, .minYMargin]
-    tabs.segmentStyle = .rounded
+    tabs.owner = self
     tabs.selectedSegment = 1
-    tabs.target = self
-    tabs.action = #selector(changeTab)
     side.addSubview(tabs)
     let list = NSScrollView(frame: NSMakeRect(0, 0, 218, 678))
     list.autoresizingMask = [.width, .height]
@@ -226,7 +316,10 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     list.documentView = tree
     side.addSubview(list)
     let body = WritingPane(frame: NSMakeRect(0, 0, 847, 740))
-    scroll.frame = NSMakeRect(0, 31, 847, 709)
+    strip.frame = NSMakeRect(0, 700, 847, 40)
+    strip.autoresizingMask = [.width, .minYMargin]
+    body.addSubview(strip)
+    scroll.frame = NSMakeRect(0, 31, 847, 669)
     scroll.autoresizingMask = [.width, .height]
     scroll.hasVerticalScroller = true
     scroll.backgroundColor = Reading.paper
@@ -245,8 +338,14 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     split.adjustSubviews()
     w.layoutIfNeeded()
     split.setPosition(sideWidth, ofDividerAt: 0)
-    tabs.frame = NSMakeRect(12, side.bounds.height - 48, side.bounds.width - 24, 28)
-    list.frame = NSMakeRect(0, 0, side.bounds.width, side.bounds.height - 64)
+    tabs.frame = NSMakeRect(12, side.bounds.height - 40, side.bounds.width - 24, 40)
+    list.frame = NSMakeRect(0, 0, side.bounds.width, side.bounds.height - 48)
+    group.attach(self)
+    projects.install(self, list: list)
+    if NSApp.delegate is App && !Projects.shared.urls.isEmpty {
+      tabs.selectedSegment = 0
+      reloadSidebar()
+    }
     editor.images.observed = { [weak self] url in self?.external.track(url) }
     external.start(self)
     editor.load(initial)
@@ -307,6 +406,9 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     }
   }
   override func close() {
+    group.close(self)
+    projects.stop()
+    Projects.shared.detach(projects)
     rememberReading()
     page.cancelMotion()
     page.detach()
@@ -360,9 +462,21 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
 
     side.isHidden.toggle()
     split.adjustSubviews()
-    if !side.isHidden { split.setPosition(sideWidth, ofDividerAt: 0) }
+    if !side.isHidden {
+      split.setPosition(sideWidth, ofDividerAt: 0)
+      if tabs.selectedSegment == 0 { reloadSidebar() }
+    } else {
+      projects.stop()
+      projects.roots.removeAll()
+      root = nil
+    }
   }
   @objc func switchMode() {
+    if mindMap != nil {
+      let requested = mode.selectedSegment
+      toggleMap()
+      if requested == (editor.source ? 1 : 0) { return }
+    }
     guard !editor.composing else { return }
     if page.shown { page.fullEditor(page.selection) }
     let position = editor.readingAnchor()
@@ -374,33 +488,110 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     mode.selectedSegment = editor.source ? 1 : 0
     showStatus()
   }
-  @objc func changeTab() {
-    if tabs.selectedSegment == 0 && root == nil {
-      if let url = fileURL {
-        root = Node(url.deletingLastPathComponent())
-      } else {
-        folder()
-        return
+  @objc func changeTab() { reloadSidebar() }
+
+  func reloadSidebar(reveal: Bool = true) {
+    let origin = tree.visibleRect.origin
+    projects.restoring = true
+    defer { projects.restoring = false }
+    tree.selectionHighlightStyle = tabs.selectedSegment == 0 ? .none : .regular
+    tree.deselectAll(nil)
+    projects.updateControls()
+    guard tabs.selectedSegment == 0 else {
+      projects.stop()
+      projects.roots.removeAll()
+      root = nil
+      currentFile = nil
+      tree.reloadData()
+      markSection()
+      return
+    }
+    projects.prepare()
+    let top = root.map { [$0] } ?? projects.roots
+    currentFile = nil
+    if let file = fileURL,
+      let project = top.filter({ $0.relativePath(to: file) != nil })
+        .max(by: { $0.url.path.count < $1.url.path.count })
+    {
+      if reveal, let parts = project.relativePath(to: file) {
+        var folder = project.url
+        projects.expanded.insert(folder.path)
+        for name in parts.dropLast() {
+          folder.appendPathComponent(name, isDirectory: true)
+          projects.expanded.insert(folder.path)
+        }
+        projects.pendingReveal = true
       }
+      currentFile = project.branch(to: file, cachedOnly: root == nil)?.last
     }
     tree.reloadData()
-    markSection()
+    if let root {
+      projects.watch(root)
+      for node in root.children where node.folder { projects.restore(node) }
+    } else {
+      for node in projects.roots { projects.restore(node) }
+    }
+    if currentFile == nil, let file = fileURL {
+      currentFile = top.compactMap { $0.branch(to: file, cachedOnly: true)?.last }.first
+    }
+    projects.prune()
+    if !reveal { tree.scroll(origin) }
+    guard let currentFile else { return }
+    let index = tree.row(forItem: currentFile)
+    guard index >= 0 else { return }
+    tree.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+    if reveal || projects.pendingReveal { tree.scrollRowToVisible(index) }
+    projects.pendingReveal = false
   }
+
+  func outlineViewItemDidExpand(_ notification: Notification) {
+    guard !projects.restoring, let node = notification.userInfo?["NSObject"] as? Node else {
+      return
+    }
+    projects.didExpand(node)
+    if let fileURL, node.relativePath(to: fileURL) != nil {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.tabs.selectedSegment == 0, self.tree.isItemExpanded(node) else {
+          return
+        }
+        self.reloadSidebar(reveal: false)
+      }
+    }
+  }
+
+  func outlineViewItemDidCollapse(_ notification: Notification) {
+    guard !projects.restoring, let node = notification.userInfo?["NSObject"] as? Node else {
+      return
+    }
+    projects.pendingReveal = false
+    projects.expanded.remove(node.url.path)
+    Projects.shared.remember(projects.expanded)
+    projects.prune()
+  }
+
   @objc func folder() {
     let panel = NSOpenPanel()
     panel.canChooseFiles = false
     panel.canChooseDirectories = true
-    if panel.runModal() == .OK, let url = panel.url {
-      root = Node(url)
-      tabs.selectedSegment = 0
-      if side.isHidden { toggleSide() }
-    } else if root == nil {
-      tabs.selectedSegment = 1
-    }
-    tree.reloadData()
+    panel.allowsMultipleSelection = true
+    guard panel.runModal() == .OK, let first = panel.urls.first else { return }
+    projects.expanded.insert(first.resolvingSymlinksInPath().path)
+    Projects.shared.add(panel.urls)
+    Projects.shared.remember(projects.expanded)
+    projects.selectedFolder = first
+    tabs.selectedSegment = 0
+    if side.isHidden { toggleSide() } else { reloadSidebar() }
   }
+
+  private func entries(_ item: Any?) -> [Node] {
+    if let node = item as? Node {
+      return root == nil ? node.listed : node.children
+    }
+    return root?.children ?? projects.roots
+  }
+
   func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-    tabs.selectedSegment == 1 ? rows.count : ((item as? Node) ?? root)?.children.count ?? 0
+    tabs.selectedSegment == 1 ? rows.count : entries(item).count
   }
   func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
     (item as? Node)?.folder ?? false
@@ -408,11 +599,17 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   func outlineView(_ outlineView: NSOutlineView, child i: Int, ofItem item: Any?) -> Any {
     if tabs.selectedSegment == 1 {
       if rows.indices.contains(i) { return rows[i] }
-    } else if let children = ((item as? Node) ?? root)?.children, children.indices.contains(i) {
-      return children[i]
+    } else {
+      let children = entries(item)
+      if children.indices.contains(i) { return children[i] }
     }
     return NSObject()
   }
+  func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+    guard let node = item as? Node else { return nil }
+    return FileRow(current: node === currentFile)
+  }
+
   func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any)
     -> NSView?
   {
@@ -421,11 +618,28 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     var inset: CGFloat = 3
     if let node = item as? Node {
       field.stringValue = node.url.lastPathComponent
+      if projects.roots.last === node
+        && !Projects.shared.urls.contains(where: { $0.path == node.url.path })
+      {
+        field.stringValue = tr("Current folder", "当前文件夹") + " · " + node.url.lastPathComponent
+      }
       field.toolTip = node.url.path
       let icon = NSImageView(frame: NSMakeRect(2, 8, 16, 16))
       icon.image = NSImage(
         systemSymbolName: node.folder ? "folder" : "doc.text", accessibilityDescription: nil)
-      icon.contentTintColor = node.folder ? Reading.accent : .secondaryLabelColor
+      if projects.roots.contains(where: { $0 === node }) {
+        field.font = .systemFont(ofSize: 13, weight: .semibold)
+        icon.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: nil)
+      }
+      let active = node === currentFile
+      icon.contentTintColor = node.folder || active ? Reading.accent : .secondaryLabelColor
+      if active {
+        field.textColor = Reading.accent
+        field.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        icon.image = NSImage(
+          systemSymbolName: "doc.text.fill",
+          accessibilityDescription: tr("Current file", "当前文件"))
+      }
       cell.addSubview(icon)
       cell.imageView = icon
       inset = 25
@@ -446,6 +660,22 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     cell.textField = field
     return cell
   }
+  func alignFileSelection(origin: NSPoint? = nil) {
+    guard tabs.selectedSegment == 0, !side.isHidden, let currentFile else { return }
+    let row = tree.row(forItem: currentFile)
+    guard row >= 0 else { return }
+    if tree.selectedRow != row {
+      tree.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    }
+    if let origin {
+      if tree.visibleRect.origin != origin { tree.scroll(origin) }
+      let rect = tree.rect(ofRow: row)
+      if rect.minY < tree.visibleRect.minY || rect.maxY > tree.visibleRect.maxY {
+        tree.scrollRowToVisible(row)
+      }
+    }
+  }
+
   @objc func jump() {
     guard tree.selectedRow >= 0 else { return }
     guard tree.selectedRow < tree.numberOfRows else { return }
@@ -463,16 +693,52 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       editor.readHeading(at: current[tree.selectedRow].offset)
     } else if let node = item as? Node {
       if node.folder {
+        projects.opening += 1
+        projects.selectedFolder = node.url
         if tree.isItemExpanded(node) { tree.collapseItem(node) } else { tree.expandItem(node) }
       } else {
-        NSDocumentController.shared.openDocument(withContentsOf: node.url, display: true) {
-          [weak self] doc, _, error in
-          if let other = doc as? MarkDocument {
-            other.root = self?.root
-            other.tabs.selectedSegment = 0
-            other.tree.reloadData()
+        projects.selectedFolder = nil
+        guard node !== currentFile else {
+          projects.opening += 1
+          return
+        }
+        openProjectFile(node.url)
+      }
+    }
+  }
+
+  func openProjectFile(_ url: URL) {
+    guard !editor.composing else {
+      reloadSidebar()
+      return
+    }
+    projects.opening += 1
+    let ticket = projects.opening
+    Task { @MainActor [weak self] in
+      guard let self, let parent = self.editor.window else { return }
+      do {
+        let (document, existing) = try await NSDocumentController.shared.openDocument(
+          withContentsOf: url, display: false)
+        guard let other = document as? MarkDocument else { return }
+        guard self.projects.opening == ticket, self.protectionEnabled else {
+          if !existing && other.windowControllers.isEmpty && !other.isDocumentEdited {
+            other.close()
           }
-          if let error { NSApp.presentError(error) }
+          return
+        }
+        if other.windowControllers.isEmpty { other.makeWindowControllers() }
+        guard let child = other.editor.window, parent !== child else { return }
+        other.sideRatio = self.sideRatio
+        other.projects.expanded = self.projects.expanded
+        other.projects.selectedFolder = nil
+        other.tabs.selectedSegment = 0
+        if other.side.isHidden { other.toggleSide() } else { other.reloadSidebar() }
+        self.group.join(other)
+
+      } catch {
+        if self.projects.opening == ticket {
+          self.reloadSidebar(reveal: false)
+          NSApp.presentError(error)
         }
       }
     }
@@ -545,6 +811,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     }
   }
   func update() {
+    if let map = mindMap, map.snapshot != editor.string { map.reload() }
     if editor.content.length < 6000 || statsTicket == 0 { syncOutline() }
     statsTicket &+= 1
     let ticket = statsTicket
@@ -590,7 +857,9 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     showStatus()
   }
   override func updateChangeCount(_ change: NSDocument.ChangeType) {
+    let wasEdited = isDocumentEdited
     super.updateChangeCount(change)
+    if wasEdited != isDocumentEdited { group.refresh() }
     showStatus()
   }
   func showStatus() {
