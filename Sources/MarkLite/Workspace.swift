@@ -338,6 +338,9 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     split.adjustSubviews()
     w.layoutIfNeeded()
     split.setPosition(sideWidth, ofDividerAt: 0)
+    // Hidden windows can still have the temporary divider geometry on first paint.
+    split.adjustSubviews()
+    body.layoutDocument()
     tabs.frame = NSMakeRect(12, side.bounds.height - 40, side.bounds.width - 24, 40)
     list.frame = NSMakeRect(0, 0, side.bounds.width, side.bounds.height - 48)
     group.attach(self)
