@@ -1,14 +1,19 @@
 # MarkLite
 
-[English](README.md) · [使用指南](docs/guide.zh-CN.md) · [更新说明](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.9.2)
+[English](README.md) · [使用指南](docs/guide.zh-CN.md) · [更新说明](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.9.8)
 
 MarkLite 是一款 macOS 原生 Markdown 编辑器。居中写作，沿大纲阅读长文，双击放大流程图。文档保存在本地，无需账号，可离线使用。
 
-**[下载 MarkLite 0.9.2 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.zip) · [DMG 校验值](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.dmg.sha256) · [ZIP 校验值](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.zip.sha256) · [历史版本](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+**[下载 MarkLite 0.9.8 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.8/MarkLite-0.9.8-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.8/MarkLite-0.9.8-arm64.zip) · [DMG 校验值](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.8/MarkLite-0.9.8-arm64.dmg.sha256) · [ZIP 校验值](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.8/MarkLite-0.9.8-arm64.zip.sha256) · [历史版本](https://github.com/runyangwu2097-cloud/MarkLite/releases)
 
-## 0.9.2 新功能
+## 0.9.8 新功能
 
-- 在侧栏管理本地项目文件夹，用标签页切换文档。每个标签页保留阅读位置和撤销记录。
+- 关闭最后一个标签页后回到起始页，窗口保持打开，不再自动创建未命名文档。
+- 在「项目」中浏览文件，在「大纲」中定位当前文档的标题。切换文件时保留目录展开状态，修复侧栏闪烁和长文件名突然缩短的问题。
+- 每个标签页都显示关闭按钮。关闭当前标签页时保留原窗口和最大化状态。
+
+## 测试导图
+
 - 直接在 Markdown 导图中编写测试用例。Tab 添加子节点，Enter 添加同级，⌥Tab 添加模块。试试[登录回归示例](Examples/TestMap.md)，或查看[导图操作指南](docs/MindMap.md)。
 - 按标签和状态筛选，批量更新匹配节点，快速定位失败项。模块进度只统计用例标题。
 - 画布和 PNG、SVG 导出均显示 P0–P2 等级徽章、模块进度条和与内容等高的左侧色条。
@@ -42,7 +47,7 @@ brew uninstall --cask marklite
 **首次打开。** 三种安装方式均采用临时签名，未经 Apple 公证，macOS 可能拦截。请确认来源可信，并将安装包与对应的 .sha256 文件放在同一目录，在该目录中运行以下命令。ZIP 用户请将 dmg 换为 zip。
 
 ```sh
-shasum -a 256 -c MarkLite-0.9.2-arm64.dmg.sha256
+shasum -a 256 -c MarkLite-0.9.8-arm64.dmg.sha256
 ```
 
 校验失败请勿运行。校验值只能确认文件是否一致。若已核实来源且 macOS 提示无法验证开发者，请参阅 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。不要关闭系统安全保护。
@@ -73,7 +78,7 @@ shasum -a 256 -c MarkLite-0.9.2-arm64.dmg.sha256
 
 ## 文件与恢复
 
-**项目侧栏**。在「文件」中点添加项目按钮或按 ⇧⌘O，可一次选择多个目录。项目路径和手动展开的目录保存在本机。右键项目可从列表移除，不删除磁盘文件。通过 Finder 打开的项目外文件不会自动加入项目列表。
+**项目侧栏**。在「项目」中点底部的「添加」或按 ⇧⌘O，可一次选择多个目录。项目路径和手动展开的目录保存在本机。右键项目可从列表移除，不删除磁盘文件。通过 Finder 打开的项目外文件不会自动加入项目列表。
 
 单击文档在当前窗口的标签组中打开，重复点击复用已有标签。按 Control-Tab 或 Control-Shift-Tab 前后切换。当前文件会自动定位并高亮。选中文件夹后按 ⇧⌘N、点新建按钮或右键选择「在此新建文档」，输入名称即可创建 Markdown 文件。省略扩展名时自动补全 .md，同名文件不会被覆盖。
 

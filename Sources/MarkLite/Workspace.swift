@@ -149,7 +149,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   let scroll = NSScrollView()
   let split = NSSplitView()
   let side = NavigationPane()
-  let tree = NSOutlineView()
+  let tree = SidebarTree()
   let status = NSTextField(labelWithString: "")
   let mode = NSSegmentedControl(
     labels: [tr("Live", "排版"), tr("Source", "源码")], trackingMode: .selectOne, target: nil,
@@ -162,8 +162,15 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   var root: Node?
   private weak var currentFile: Node?
   var rows = [Row]()
-  var sideRatio: CGFloat = 302.5 / 1920
-  var sideWidth: CGFloat { max(156, min(380, split.bounds.width * sideRatio)) }
+  static let defaultSideRatio: CGFloat = 302.5 / 1920
+  var sideRatio = MarkDocument.defaultSideRatio
+  static func sidebarWidth(in view: NSView, ratio: CGFloat) -> CGFloat {
+    let scale = view.window?.backingScaleFactor ?? 1
+    let preferred = ratio == defaultSideRatio ? max(236, view.bounds.width * ratio) : view.bounds.width * ratio
+    let width = max(156, min(380, view.bounds.width - 350, preferred))
+    return (width * scale).rounded() / scale
+  }
+  var sideWidth: CGFloat { Self.sidebarWidth(in: split, ratio: sideRatio) }
   private weak var sidebarButton: NSButton?
   private weak var refreshButton: NSButton?
   private var counts: (words: Int, characters: Int)?
@@ -176,7 +183,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
   func refreshLanguage() {
     group.refresh()
     projects.localize()
-    tabs.setLabel(tr("Files", "文件"), forSegment: 0)
+    tabs.setLabel(tr("Projects", "项目"), forSegment: 0)
     tabs.setLabel(tr("Outline", "大纲"), forSegment: 1)
     mode.setLabel(tr("Live", "排版"), forSegment: 0)
     mode.setLabel(tr("Source", "源码"), forSegment: 1)
@@ -301,19 +308,14 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     list.autoresizingMask = [.width, .height]
     list.drawsBackground = false
     list.hasVerticalScroller = true
-    let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
-    tree.addTableColumn(col)
-    tree.outlineTableColumn = col
-    tree.headerView = nil
-    tree.backgroundColor = .clear
-    tree.rowHeight = 32
-    tree.style = .inset
-    tree.indentationPerLevel = 12
+    tree.configureColumn()
+    tree.selectionHighlightStyle = .none
     tree.delegate = self
     tree.dataSource = self
     tree.target = self
     tree.action = #selector(jump)
     list.documentView = tree
+    tree.sizeLastColumnToFit()
     side.addSubview(list)
     let body = WritingPane(frame: NSMakeRect(0, 0, 847, 740))
     strip.frame = NSMakeRect(0, 700, 847, 40)
@@ -401,7 +403,9 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     w.makeFirstResponder(editor)
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
-      self.split.setPosition(self.sideWidth, ofDividerAt: 0)
+      if abs(self.side.frame.width - self.sideWidth) >= 1 {
+        self.split.setPosition(self.sideWidth, ofDividerAt: 0)
+      }
       if !self.page.shown {
         self.editor.scroll(.zero)
         self.editor.refresh()
@@ -438,8 +442,7 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       return
     }
     // Fractional device pixels can make TextKit and the scroll view repeatedly resize each other.
-    let scale = splitView.window?.backingScaleFactor ?? 1
-    let width = (sideWidth * scale).rounded() / scale
+    let width = sideWidth
     side.frame = NSMakeRect(0, 0, width, bounds.height)
     let x = width + splitView.dividerThickness
     body.frame = NSMakeRect(x, 0, max(0, bounds.width - x), bounds.height)
@@ -608,9 +611,13 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
     }
     return NSObject()
   }
+  func outlineViewSelectionDidChange(_ notification: Notification) {
+    if tree.selectionHighlightStyle == .none { FileRow.sync(tree) }
+  }
+
   func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
     guard let node = item as? Node else { return nil }
-    return FileRow(current: node === currentFile)
+    return FileRow(current: node === currentFile, folder: node.folder)
   }
 
   func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any)
@@ -638,7 +645,6 @@ final class MarkDocument: NSDocument, NSOutlineViewDataSource, NSOutlineViewDele
       icon.contentTintColor = node.folder || active ? Reading.accent : .secondaryLabelColor
       if active {
         field.textColor = Reading.accent
-        field.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
         icon.image = NSImage(
           systemSymbolName: "doc.text.fill",
           accessibilityDescription: tr("Current file", "当前文件"))

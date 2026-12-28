@@ -35,6 +35,7 @@ func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(s
   }
   UserDefaults.standard.removeObject(forKey: "MarkLite.ProjectRoots.v1")
   UserDefaults.standard.removeObject(forKey: "ManualSave")
+  try await homeChecks()
   try mapChecks()
   try await sidebarChecks()
   try await projectChecks()
@@ -323,8 +324,8 @@ app.run()
   guard let toolbar = d.side.subviews.compactMap({ $0 as? NSStackView }).first else {
     fail("missing project buttons")
   }
-  require(!toolbar.isHidden && toolbar.arrangedSubviews.count == 3)
-  require(toolbar.frame.minY >= d.tree.enclosingScrollView!.frame.maxY, "toolbar overlaps tree")
+  require(!toolbar.isHidden && toolbar.arrangedSubviews.count == 2)
+  require(toolbar.frame.maxY <= d.tree.enclosingScrollView!.frame.minY, "toolbar overlaps tree")
   require(toolbar.arrangedSubviews.allSatisfy { $0.frame.width > 0 })
   let second = d.projects.roots.last!
   d.tree.expandItem(second)
@@ -434,10 +435,23 @@ app.run()
   child.group.join(extra)
   require(extra.editor.window === front && extra.group.documents.count == 3)
   front.setContentSize(NSSize(width: 1300, height: 620))
-  extra.close()
+  let beforeClose = front.frame
+  extra.closeTab()
+  require(child.editor.window === front && front.frame == beforeClose, "tab replaced window")
   require(abs(child.strip.frame.maxY - child.split.bounds.height) < 1, "gap after close")
   require(child.group.selected === child && child.group.documents.count == 2)
   require(child.editor.window?.windowController?.document as? MarkDocument === child)
+  let background = MarkDocument()
+  controller.addDocument(background)
+  background.makeWindowControllers()
+  child.group.join(background)
+  child.group.join(child)
+  let track = child.strip.subviews.compactMap { ($0 as? NSScrollView)?.documentView }.first!
+  let close = track.subviews.compactMap { $0 as? NSButton }.first { $0.tag == 2 && $0.image != nil }!
+  require(!close.isHidden && close.isEnabled)
+  close.performClick(nil)
+  require(child.group.documents.count == 2 && child.group.selected === child && child.editor.window === front)
+  print("PASS closing background tab without switching documents")
   print("PASS tab overflow and adjacent selection after close")
   projects.remove(b.resolvingSymlinksInPath())
   require(fm.fileExists(atPath: target.path) && child.editor.string == "未保存的内容")
@@ -651,4 +665,81 @@ app.run()
   d.updateChangeCount(.changeCleared)
   d.close()
   print("PASS mind map status, tags, reopen, branch move")
+}
+
+@MainActor func homeChecks() async throws {
+  let controller = NSDocumentController.shared
+  let project = root.appendingPathComponent("MarkLite",isDirectory:true)
+  try FileManager.default.createDirectory(at:project,withIntermediateDirectories:true)
+  let path = project.appendingPathComponent("Example 项目文档长文件名显示与排版指南.md")
+  try Data("# Welcome".utf8).write(to: path)
+  Projects.shared.add([project])
+  Projects.shared.remember([project.resolvingSymlinksInPath().path])
+  defer { Projects.shared.remove(project.resolvingSymlinksInPath()) }
+  let (raw, _) = try await controller.openDocument(withContentsOf:path, display:false)
+  let doc = raw as! MarkDocument
+  if doc.windowControllers.isEmpty {doc.makeWindowControllers()}
+  doc.showWindows()
+  let window = doc.editor.window!
+  await wait(0.15)
+  doc.split.setPosition(312, ofDividerAt: 0)
+  await wait(0.1)
+  let sidebarWidth = doc.side.frame.width
+  let frame = window.frame
+  doc.closeTab()
+  await wait(0.2)
+  require(controller.documents.isEmpty, "placeholder document")
+  require(delegate.home?.window === window && window.isVisible && !window.isMiniaturized, "no start page")
+  require(window.frame == frame && window.representedURL == nil, "window moved")
+  require(window.contentView!.subviews.first!.frame.width == sidebarWidth, "home sidebar jumped \(sidebarWidth) -> \(window.contentView!.subviews.first!.frame.width)")
+  window.setContentSize(NSSize(width: 840, height: 540))
+  window.layoutIfNeeded()
+  window.display()
+  let side = window.contentView!.subviews.first as! NavigationPane
+  let tree = side.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSOutlineView }.first!
+  require(tree.numberOfRows==2 && side.bounds.width>150)
+  let fileCell = tree.view(atColumn: 0, row: 1, makeIfNecessary: true) as! NSTableCellView
+  require(fileCell.textField?.lineBreakMode == .byTruncatingTail)
+  func labelRect(_ outline: NSOutlineView) -> NSRect {
+    let cell = outline.view(atColumn: 0, row: 1, makeIfNecessary: true) as! NSTableCellView
+    let field = cell.textField!
+    let rect = field.convert(field.bounds, to: outline)
+    return rect
+  }
+  let before = labelRect(tree)
+  let originalFont = fileCell.textField!.font
+  let homeNode = tree.item(atRow: 1) as! Node
+  let homeWidth = side.frame.width
+  require(tree.selectionHighlightStyle == .none)
+  tree.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+  guard let row = tree.rowView(atRow: 1, makeIfNecessary: false) as? FileRow else { fail("missing home file row") }
+  require(row.isSelected && row.active)
+  let pressed = labelRect(tree)
+  print("PASS home selection before opening")
+  delegate.home?.chooseFile()
+  for _ in 0..<40 where delegate.home != nil {await wait(0.05)}
+  guard let reopened = controller.document(for:path) as? MarkDocument else {fail("home open")}
+  require(reopened.tree.item(atRow: 1) as? Node === homeNode, "replaced home project listing")
+  require(reopened.tree.selectedRow == 1, "missing initial file selection")
+  require(reopened.editor.window === window && reopened.editor.string == "# Welcome")
+  require(reopened.side.frame.width == homeWidth, "document sidebar jumped \(homeWidth) -> \(reopened.side.frame.width)")
+  await wait(0.2)
+  window.layoutIfNeeded()
+  let after = labelRect(reopened.tree)
+  let openedCell = reopened.tree.view(atColumn: 0, row: 1, makeIfNecessary: true) as! NSTableCellView
+  require(originalFont == fileCell.textField!.font && originalFont == openedCell.textField!.font)
+  require(before.width == pressed.width && abs(before.width - after.width) < 1, "filename width changed")
+  require(after.width >= homeWidth - 75, "excessive file row padding")
+  reopened.closeTab()
+  await wait(0.2)
+  delegate.home?.create()
+  await wait(0.2)
+  guard let blank = controller.documents.first as? MarkDocument else {fail("explicit new")}
+  require(blank.editor.window === window && delegate.home == nil && controller.documents.count == 1)
+  blank.closeTab()
+  await wait(0.2)
+  require(controller.documents.isEmpty && delegate.home?.window === window)
+  delegate.home?.close()
+  require(delegate.home == nil)
+  print("PASS last tab to home, no document, same window, reopen and new")
 }

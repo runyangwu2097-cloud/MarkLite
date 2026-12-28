@@ -1,14 +1,19 @@
 # MarkLite
 
-[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.9.2)
+[简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Release notes](https://github.com/runyangwu2097-cloud/MarkLite/releases/tag/v0.9.8)
 
 A native Markdown editor for Mac. Write in a single column, follow the outline through long documents and open diagrams for a closer look. MarkLite works offline with local files and requires no account.
 
-**[Download MarkLite 0.9.2 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.zip) · [DMG checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.dmg.sha256) · [ZIP checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.2/MarkLite-0.9.2-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
+**[Download MarkLite 0.9.8 DMG](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.8/MarkLite-0.9.8-arm64.dmg)** · [ZIP](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.8/MarkLite-0.9.8-arm64.zip) · [DMG checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.8/MarkLite-0.9.8-arm64.dmg.sha256) · [ZIP checksum](https://github.com/runyangwu2097-cloud/MarkLite/releases/download/v0.9.8/MarkLite-0.9.8-arm64.zip.sha256) · [All releases](https://github.com/runyangwu2097-cloud/MarkLite/releases)
 
-## What's new in 0.9.2
+## What's new in 0.9.8
 
-- Open local project folders and switch documents in tabs. Each tab keeps its reading position and undo history.
+- Closing the last tab returns to the start page without creating an untitled document or closing the window.
+- Browse files in Projects and jump to headings in Outline. Switching files preserves expanded folders and fixes sidebar flicker and inconsistent filename truncation.
+- Every tab has a close button. Closing the active tab keeps the same window and zoom state.
+
+## Test maps
+
 - Edit test maps directly in Markdown. Use Tab to add a child, Enter to add a sibling, and Option–Tab to add a module. Try the [login regression example](Examples/TestMap.md).
 - Filter by tag and status, update matching nodes in batches, and jump to the next failure. Module progress counts case titles only.
 - P0–P2 badges, module progress bars and full-height content accents appear on the canvas and in PNG and SVG exports.
@@ -42,7 +47,7 @@ brew uninstall --cask marklite
 **First launch.** All three methods distribute an ad hoc signed app without Apple notarization. macOS may block it. Check the source and download the matching .sha256 file alongside the archive. In that folder, run the command below. For ZIP, replace dmg with zip.
 
 ```sh
-shasum -a 256 -c MarkLite-0.9.2-arm64.dmg.sha256
+shasum -a 256 -c MarkLite-0.9.8-arm64.dmg.sha256
 ```
 
 Stop if verification fails. A checksum confirms only that the files match. If you trust the source and macOS cannot verify the developer, see [Apple’s guidance](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled.

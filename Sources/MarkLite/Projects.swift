@@ -140,7 +140,6 @@ import AppKit
   private let controls = NSStackView()
   private let addButton = NSButton()
   private let newButton = NSButton()
-  private let heading = NSTextField(labelWithString: "")
   private weak var list: NSScrollView?
   private var folders = [String: [Node]]()
 
@@ -150,18 +149,18 @@ import AppKit
     self.list = list
     Projects.shared.attach(self)
     controls.isHidden = true
-    controls.frame = NSMakeRect(12, list.frame.maxY - 26, doc.side.bounds.width - 24, 26)
-    controls.autoresizingMask = [.width, .minYMargin]
-    controls.spacing = 8
-    heading.font = .systemFont(ofSize: 12, weight: .semibold)
-    heading.textColor = .secondaryLabelColor
-    heading.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    controls.addArrangedSubview(heading)
+    controls.frame = NSMakeRect(12, 5, doc.side.bounds.width - 24, 30)
+    controls.autoresizingMask = [.width, .maxYMargin]
+    controls.distribution = .fillEqually
+    controls.spacing = 6
     for (button, symbol, action) in [
       (newButton, "doc.badge.plus", #selector(newFile)),
       (addButton, "folder.badge.plus", #selector(addFolder)),
     ] {
       button.isBordered = false
+      button.imagePosition = .imageLeading
+      button.font = .systemFont(ofSize: 12)
+      button.contentTintColor = .secondaryLabelColor
       button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
       button.target = self
       button.action = action
@@ -176,7 +175,8 @@ import AppKit
   }
 
   func localize() {
-    heading.stringValue = tr("Projects", "项目")
+    newButton.title = tr("New", "新建")
+    addButton.title = tr("Add", "添加")
     newButton.toolTip = tr("New document in folder (⇧⌘N)", "在文件夹中新建文档 (⇧⌘N)")
     addButton.toolTip = tr("Add project (⇧⌘O)", "添加项目 (⇧⌘O)")
     newButton.setAccessibilityLabel(newButton.toolTip)
@@ -187,7 +187,9 @@ import AppKit
     guard let list else { return }
     let show = doc?.tabs.selectedSegment == 0
     if controls.isHidden == show {
-      list.frame.size.height += show ? -34 : 34
+      let top = list.frame.maxY
+      let bottom: CGFloat = show ? 40 : 0
+      list.frame = NSMakeRect(0, bottom, list.frame.width, top - bottom)
       controls.isHidden = !show
     }
   }
@@ -228,7 +230,8 @@ import AppKit
     let feed = DirectoryFeed.shared(node.url)
     watches[path] = feed
     if !node.loaded, let latest = feed.latest { _ = node.merge(latest) }
-    feed.observe(self, load: !node.loaded)
+    // Revalidate inherited home listings even if the node already has children.
+    feed.observe(self, load: feed.latest == nil)
   }
 
   fileprivate func receive(_ feed: DirectoryFeed, _ files: [(URL, Bool)]) {

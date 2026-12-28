@@ -1,6 +1,7 @@
 import AppKit
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
+  var home: StartWindow?
   let docs = NSDocumentController.shared
   private var checking = false
   private weak var updateItem: NSMenuItem?
@@ -16,7 +17,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       ?? (docs.documents.count == 1 ? docs.documents.first : nil)) as? MarkDocument
   }
   func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
-    !CommandLine.arguments.contains("--measure")
+    false
   }
   func applicationWillFinishLaunching(_ notification: Notification) {
     installMenu()
@@ -79,7 +80,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     recent.delegate = self
     m.addItem(withTitle: recent.title, action: nil, keyEquivalent: "").submenu = recent
     add(tr("Refresh from Disk", "从磁盘刷新"), "r", "command", .command, 19)
-    add(tr("Close", "关闭"), "w", "performClose")
+    add(tr("Close", "关闭"), "w", "command", .command, 23)
     add(tr("Save", "保存"), "s", "saveDocument")
     add(tr("Save As…", "另存为…"), "s", "saveDocumentAs", [.command, .shift])
     m = menu(tr("Edit", "编辑"))
@@ -148,6 +149,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if InterfaceLanguage.selected == .system { refreshLanguage() }
   }
   private func refreshLanguage() {
+    home?.rebuild()
     installMenu()
     for case let document as MarkDocument in docs.documents {
       document.refreshLanguage()
@@ -191,8 +193,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
       return
     }
+    if sender.tag == 23 {
+      if let d = NSApp.keyWindow?.windowController?.document as? MarkDocument {d.closeTab()}
+      else {NSApp.keyWindow?.performClose(nil)}
+      return
+    }
+    if sender.tag == 10, let home {home.addFolder();return}
     if sender.tag == 15 { newTab(); return }
-    if sender.tag == 10 && doc == nil { docs.newDocument(nil) }
+    if sender.tag == 10 && doc == nil {showHome();home?.addFolder();return}
     guard let d = doc else { return }
     if let map=d.mindMap, let kind=TopicKind(rawValue:sender.tag) {
       map.convert(kind)
@@ -243,6 +251,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       Task { await measure() }
     #else
       restoreDrafts()
+      if docs.documents.isEmpty && !CommandLine.arguments.contains("--measure") {showHome()}
     #endif
   }
 }

@@ -4,7 +4,7 @@ MarkLite watches open local documents and linked local images. A brief notice co
 
 Open a local .md, .markdown or .txt with ⌘O. From Finder use Open With → MarkLite. Start a blank document with ⌘N. Save with ⌘S, save a separate copy with ⇧⌘S, close with ⌘W. If another program modifies the file, save to a different name and compare the copies. Save a new document before inserting images.
 
-Open a folder with ⇧⌘O. Click Files to browse, or Outline to jump to a heading. Drag the divider or press ⌃⌘S to hide the sidebar. Use ⌘/ for source, ⌘+ and ⌘− for size.
+Open a folder with ⇧⌘O. Click Projects to browse, or Outline to jump to a heading. Drag the divider or press ⌃⌘S to hide the sidebar. Use ⌘/ for source, ⌘+ and ⌘− for size.
 
 Right-click selected text and choose **Format** to apply bold, italics, a link or a heading level. Right-click a heading to fold or expand it, an image to preview it, or a task to toggle its status. While editing a paragraph, choose **Finish Editing** or press Esc to return to reading.
 

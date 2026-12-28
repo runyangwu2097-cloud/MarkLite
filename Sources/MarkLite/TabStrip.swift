@@ -72,7 +72,7 @@ final class SidebarTabs: LineStrip {
   }
   override init(frame: NSRect) {
     super.init(frame: frame)
-    for title in [tr("Files", "文件"), tr("Outline", "大纲")] {
+    for title in [tr("Projects", "项目"), tr("Outline", "大纲")] {
       let b = textButton(title, tag: choices.count, action: #selector(pick(_:)))
       choices.append(b)
       addSubview(b)
@@ -80,6 +80,11 @@ final class SidebarTabs: LineStrip {
     update()
   }
   required init?(coder: NSCoder) { fatalError() }
+  func showProjectsOnly() {
+    selectedSegment = 0
+    choices[1].isEnabled = false
+    choices[1].toolTip = tr("Open a document to see its outline", "打开文档后可查看大纲")
+  }
   func setLabel(_ title: String, forSegment index: Int) {
     choices[index].title = title
     choices[index].setAccessibilityLabel(title)
@@ -126,7 +131,7 @@ final class SidebarTabs: LineStrip {
     doc.sideRatio = source.sideRatio
     if !doc.side.isHidden { doc.split.setPosition(doc.sideWidth, ofDividerAt: 0) }
     doc.editor.window?.layoutIfNeeded()
-    doc.split.adjustSubviews()
+    doc.splitView(doc.split, resizeSubviewsWithOldSize: doc.split.bounds.size)
     (doc.strip.superview as? WritingPane)?.layoutDocument()
     doc.alignFileSelection(origin: origin)
   }
@@ -188,12 +193,11 @@ final class SidebarTabs: LineStrip {
     if a != nil { front.removeTitlebarAccessoryViewController(at: 0) }
     if b != nil { parked.removeTitlebarAccessoryViewController(at: 0) }
     parked.setFrame(front.frame, display: false)
-    front.contentView = nil
     parked.contentView = nil
     first.window = nil
     second.window = nil
-    parked.contentView = current
     front.contentView = incoming
+    parked.contentView = current
     first.window = parked
     second.window = front
     if let a { parked.addTitlebarAccessoryViewController(a) }
@@ -222,7 +226,6 @@ final class DocumentStrip: LineStrip {
   private let plus = NSButton()
   private var buttons = [NSButton]()
   private var closes = [NSButton]()
-  private var dirty = [Bool]()
   private var activeIndex = -1
   private var signature = [String]()
   var offset: CGFloat { scroll.contentView.bounds.minX }
@@ -241,11 +244,6 @@ final class DocumentStrip: LineStrip {
     plus.action = #selector(newTab)
     plus.contentTintColor = .secondaryLabelColor
     addSubview(plus)
-    addTrackingArea(
-      NSTrackingArea(
-        rect: .zero,
-        options: [.inVisibleRect, .mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow],
-        owner: self, userInfo: nil))
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -272,22 +270,22 @@ final class DocumentStrip: LineStrip {
       track.subviews.filter { $0 !== line }.forEach { $0.removeFromSuperview() }
       buttons.removeAll()
       closes.removeAll()
-      dirty = docs.map(\.isDocumentEdited)
       activeIndex = docs.firstIndex(where: { $0 === owner }) ?? -1
       plus.toolTip = tr("New Tab (⌘T)", "新建标签页 (⌘T)")
       plus.setAccessibilityLabel(plus.toolTip)
       for (index, doc) in docs.enumerated() {
-        let button = textButton(labels[index], tag: index, action: #selector(choose(_:)))
+        let button = textButton((doc.isDocumentEdited ? "• " : "") + labels[index], tag: index, action: #selector(choose(_:)))
         button.toolTip = doc.fileURL?.path ?? doc.displayName
         tint(button, selected: doc === owner)
         buttons.append(button)
         track.addSubview(button)
         let close = textButton("", tag: index, action: #selector(closeTab(_:)))
         close.image = NSImage(
-          systemSymbolName: doc.isDocumentEdited ? "circle.fill" : "xmark",
+          systemSymbolName: "xmark",
           accessibilityDescription: nil)?
-          .withSymbolConfiguration(.init(pointSize: doc.isDocumentEdited ? 7 : 10, weight: .medium))
-        close.contentTintColor = doc.isDocumentEdited ? Reading.accent : .secondaryLabelColor
+          .withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
+        close.contentTintColor = doc.isDocumentEdited ? Reading.accent :
+          (doc === owner ? .labelColor : .secondaryLabelColor)
         close.toolTip =
           tr("Close ", "关闭 ") + labels[index]
           + (doc.isDocumentEdited ? tr(" (unsaved)", "（未保存）") : "")
@@ -322,21 +320,7 @@ final class DocumentStrip: LineStrip {
     let left = min(max(0, x - scroll.bounds.width), max(0, offset ?? self.offset))
     scroll.contentView.scroll(to: NSPoint(x: left, y: 0))
     track.scrollToVisible(active.insetBy(dx: -5, dy: 0))
-    updateCloseButtons(window?.mouseLocationOutsideOfEventStream)
     moveLine(active, from: old?.offsetBy(dx: self.offset - left, dy: 0), animate: old != nil)
-  }
-
-  override func mouseMoved(with event: NSEvent) { updateCloseButtons(event.locationInWindow) }
-  override func mouseEntered(with event: NSEvent) { updateCloseButtons(event.locationInWindow) }
-  override func mouseExited(with event: NSEvent) { updateCloseButtons(nil) }
-
-  private func updateCloseButtons(_ point: NSPoint?) {
-    let local = point.map { track.convert($0, from: nil) }
-    for (i, close) in closes.enumerated() {
-      let frame = buttons[i].frame.union(close.frame).insetBy(dx: -5, dy: -2)
-      let hovered = local.map { frame.contains($0) } ?? false
-      close.isHidden = i != activeIndex && !dirty[i] && !hovered
-    }
   }
 
   @objc private func choose(_ button: NSButton) {
@@ -349,8 +333,12 @@ final class DocumentStrip: LineStrip {
     let docs = owner.group.documents
     guard docs.indices.contains(button.tag) else { return }
     let target = docs[button.tag]
+    if owner !== target && !target.isDocumentEdited {
+      target.close()
+      return
+    }
     owner.group.join(target)
-    if owner.group.selected === target { target.editor.window?.performClose(nil) }
+    if owner.group.selected === target { target.closeTab() }
   }
   @objc private func newTab() { (NSApp.delegate as? App)?.newTab() }
 }

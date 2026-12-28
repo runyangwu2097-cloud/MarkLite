@@ -537,8 +537,9 @@ extension MarkDocument {
       if group.selected === self { editor.window?.makeKeyAndOrderFront(nil) }
       return
     }
-    super.showWindows()
+    (NSApp.delegate as? App)?.replaceHome(with:self)
     if editor.previewing && !page.shown { showPage(position: rememberedPosition()) }
+    super.showWindows()
   }
   func showPage(position: (Int, CGFloat)? = nil) {
     guard !editor.source, !editor.composing, let body = scroll.superview else { return }
